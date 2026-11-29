@@ -44,7 +44,7 @@ $logo_src        = (!empty($settings['logo_path']) && file_exists(__DIR__ . '/' 
 $services = [];
 try {
     $pdo  = get_pdo();
-    $stmt = $pdo->query("SELECT * FROM services WHERE is_active = 1 ORDER BY sort_order ASC LIMIT 6");
+    $stmt = $pdo->query("SELECT * FROM services WHERE status = 'active' ORDER BY sort_order ASC LIMIT 6");
     $services = $stmt->fetchAll();
 } catch (PDOException $e) {
     error_log('[Bhagirathi] Services fetch: ' . $e->getMessage());
@@ -53,12 +53,11 @@ try {
 // Fallback services if DB is empty
 if (empty($services)) {
     $services = [
-        ['id'=>1,'icon'=>'fa-truck','title'=>'Infrastructure Supply','description'=>'End-to-end supply of construction materials, equipment, and industrial goods across North India.','deliverables'=>'Raw Materials|Equipment & Machinery|Logistics Management'],
-        ['id'=>2,'icon'=>'fa-hard-hat','title'=>'Civil Construction','description'=>'Turnkey civil construction services including site preparation, structural works, and finishing.','deliverables'=>'Site Development|Structural Works|Interior & Finishing'],
-        ['id'=>3,'icon'=>'fa-diagram-project','title'=>'Project Management','description'=>'Comprehensive project management services from planning to handover with complete documentation.','deliverables'=>'Planning & Scheduling|Quality Control|Handover Documentation'],
-        ['id'=>4,'icon'=>'fa-leaf','title'=>'Environmental Compliance','description'=>'Ensuring all projects meet environmental norms, clearances, and sustainable practices.','deliverables'=>'NOC & Clearances|Waste Management|Sustainability Reports'],
-        ['id'=>5,'icon'=>'fa-shield-halved','title'=>'Safety & Inspection','description'=>'Rigorous safety audits, inspections, and compliance documentation for all project sites.','deliverables'=>'Safety Audits|Risk Assessment|Compliance Certificates'],
-        ['id'=>6,'icon'=>'fa-handshake','title'=>'Government Liaising','description'=>'Facilitating approvals, tenders, and regulatory clearances with government bodies.','deliverables'=>'Tender Management|Regulatory Approvals|Licensing Support'],
+        ['id'=>1,'icon_class'=>'fa-truck-loading','title'=>'Supply','short_description'=>'Bulk and recurring supply of goods, materials, consumables, and institutional/commercial essentials with dependable logistics and GST billing.','key_deliverables'=>'Bulk & Recurring Procurement|Institutional & Commercial Essentials|Timely Dispatch & GST Billing'],
+        ['id'=>2,'icon_class'=>'fa-file-signature','title'=>'Contract Work','short_description'=>'Manpower, operational, maintenance, and vendor/service contracts executed under clear SLAs, documentation, and statutory compliance.','key_deliverables'=>'SLA-Driven Execution|Manpower & Vendor Operations|Full Statutory Compliance'],
+        ['id'=>3,'icon_class'=>'fa-utensils','title'=>'Catering','short_description'=>'Hygienic, scalable catering for corporate functions, institutional events, public programs, and large gatherings with customizable menus and on-site service.','key_deliverables'=>'Corporate & Institutional Catering|Customizable Hygienic Menus|On-Site Service & Logistics'],
+        ['id'=>4,'icon_class'=>'fa-calendar-check','title'=>'Event Planning','short_description'=>'End-to-end planning, coordination, stage/setup management, logistics, and on-ground execution for corporate events, exhibitions, seminars, and institutional programs.','key_deliverables'=>'Stage, Venue & Setup Management|Corporate & Institutional Events|On-Ground Coordination'],
+        ['id'=>5,'icon_class'=>'fa-landmark','title'=>'Government Tender Work','short_description'=>'End-to-end participation and execution for government, PSU, and municipal tenders—covering bid documentation, compliance alignment, BOQ/rate adherence, timely delivery, and billing.','key_deliverables'=>'Bid & Compliance Documentation|BOQ & Rate-Contract Adherence|Timely Fulfillment & GST Billing'],
     ];
 }
 
@@ -73,12 +72,11 @@ try {
 }
 if (empty($projects)) {
     $projects = [
-        ['id'=>1,'title'=>'NH-74 Road Widening Supply','client'=>'NHAI / Govt. of Uttarakhand','scope'=>'Material Supply & Logistics','status'=>'Completed','project_date'=>'2023-12-01','category'=>'completed'],
-        ['id'=>2,'title'=>'THDC Tehri Dam Ancillary Works','client'=>'THDC India Ltd.','scope'=>'Civil Construction & Supervision','status'=>'Completed','project_date'=>'2024-03-15','category'=>'completed'],
-        ['id'=>3,'title'=>'Smart City Dehradun Phase II','client'=>'Dehradun Smart City Ltd.','scope'=>'Infrastructure Supply & PMC','status'=>'Ongoing','project_date'=>'2025-06-01','category'=>'ongoing'],
-        ['id'=>4,'title'=>'ONGC Drilling Support Services','client'=>'ONGC Ltd.','scope'=>'Equipment Supply & HSE','status'=>'Completed','project_date'=>'2023-08-20','category'=>'completed'],
-        ['id'=>5,'title'=>'AIIMS Rishikesh Expansion','client'=>'AIIMS Rishikesh','scope'=>'Material Procurement & Supply','status'=>'Ongoing','project_date'=>'2025-09-01','category'=>'ongoing'],
-        ['id'=>6,'title'=>'Jolly Grant Airport Terminal','client'=>'AAI – Airports Authority','scope'=>'Civil Works & Finishing','status'=>'Completed','project_date'=>'2024-10-10','category'=>'completed'],
+        ['id'=>1,'title'=>'Institutional & Office Supply Mandate','client'=>'Regional Institutions, Varanasi','scope'=>'Supply — Bulk Consumables & Essentials','status'=>'Ongoing','project_date'=>'2026-11-01','category'=>'ongoing'],
+        ['id'=>2,'title'=>'Annual Vendor & Maintenance Contract','client'=>'Commercial & Institutional Clients, UP','scope'=>'Contract Work — SLA-Driven Operations','status'=>'Ongoing','project_date'=>'2026-10-01','category'=>'ongoing'],
+        ['id'=>3,'title'=>'Corporate Conference & Institutional Catering','client'=>'Corporate & Public Programs, Varanasi','scope'=>'Catering — Multi-Day Hygienic Meal Service','status'=>'Completed','project_date'=>'2026-09-15','category'=>'completed'],
+        ['id'=>4,'title'=>'Seminar, Exhibition & Stage Setup','client'=>'Institutional & Corporate Hosts, UP','scope'=>'Event Planning — End-to-End Execution','status'=>'Completed','project_date'=>'2026-08-20','category'=>'completed'],
+        ['id'=>5,'title'=>'Public Department Rate-Contract Supply','client'=>'Government & PSU Procurement, UP','scope'=>'Government Tender Work — BOQ Fulfillment','status'=>'Ongoing','project_date'=>'2026-11-15','category'=>'ongoing'],
     ];
 }
 $projects_json = json_encode($projects, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP);
@@ -87,15 +85,15 @@ $projects_json = json_encode($projects, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_
 $gallery_items = [];
 try {
     $pdo  = get_pdo();
-    $stmt = $pdo->query("SELECT * FROM gallery WHERE is_active = 1 ORDER BY sort_order ASC LIMIT 12");
+    $stmt = $pdo->query("SELECT * FROM gallery WHERE status = 'active' ORDER BY sort_order ASC LIMIT 12");
     $gallery_items = $stmt->fetchAll();
 } catch (PDOException $e) {
     error_log('[Bhagirathi] Gallery fetch: ' . $e->getMessage());
 }
 // Fallback colours for placeholder cards
 $placeholder_colors  = ['#0D8A72','#0B2239','#D4AF37','#1a3a5c','#0a7260','#b8942a','#0e2d4a','#10a688'];
-$placeholder_cats    = ['operations','completed-sites','events','team','operations','completed-sites','team','events'];
-$placeholder_labels  = ['Site Operations','Completed Project','Company Event','Team at Work','Heavy Equipment','Delivery Handover','Management Meet','Infrastructure'];
+$placeholder_cats    = ['supply','contracts','catering','events','govt-tenders','supply','catering','events'];
+$placeholder_labels  = ['Supply & Logistics','Contract Operations','Corporate Catering','Event Stage & Setup','Government Tender Dispatch','Bulk Inventory & Delivery','Institutional Catering','Seminar & Exhibition'];
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -105,14 +103,16 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
   ══════════════════════════════════════════════════════ -->
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Bhagirathi Enterprises — Uttarakhand's trusted partner for infrastructure supply, civil construction, and project management. 8+ years of excellence.">
-  <meta property="og:title" content="Bhagirathi Enterprises | Rooted in Purity & Heritage">
-  <meta property="og:description" content="End-to-end enterprise solutions in infrastructure, supply, and project management. Trusted by leading corporations across North India.">
+  <meta name="description" content="Bhagirathi Enterprises (Varanasi, Uttar Pradesh) — Trusted partner for Supply, Contract Work, Catering, Event Planning, and Government Tender Work across UP, Uttarakhand, and North India.">
+  <meta property="og:title" content="Bhagirathi Enterprises | Supply, Contracts, Catering, Events & Govt. Tenders">
+  <meta property="og:description" content="MSME & GST-compliant enterprise in Varanasi, UP delivering reliable Supply, Contract Work, Catering, Event Planning, and Government Tender fulfillment.">
   <meta property="og:image" content="<?= BASE_URL ?>/assets/images/og-image.jpg">
   <meta property="og:url" content="<?= BASE_URL ?>">
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary_large_image">
   <title>Bhagirathi Enterprises | Rooted in Purity &amp; Heritage</title>
+  <link rel="icon" type="image/png" href="<?= htmlspecialchars($logo_src) ?>">
+  <link rel="apple-touch-icon" href="<?= htmlspecialchars($logo_src) ?>">
 
   <!-- ── Google Fonts ── -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -636,9 +636,12 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
 
     <div class="row g-4">
       <?php foreach ($services as $i => $svc):
-        $deliverables = explode('|', $svc['deliverables'] ?? '');
-        $icons = ['fa-truck','fa-hard-hat','fa-diagram-project','fa-leaf','fa-shield-halved','fa-handshake'];
-        $icon  = !empty($svc['icon']) ? $svc['icon'] : ($icons[$i % count($icons)] ?? 'fa-cog');
+        $rawDeliv = $svc['key_deliverables'] ?? ($svc['deliverables'] ?? '');
+        $decodedDeliv = is_string($rawDeliv) ? json_decode($rawDeliv, true) : null;
+        $deliverables = is_array($decodedDeliv) ? $decodedDeliv : array_filter(explode('|', (string)$rawDeliv));
+        $icons = ['fa-truck-loading','fa-file-signature','fa-utensils','fa-calendar-check','fa-landmark'];
+        $icon  = !empty($svc['icon_class']) ? $svc['icon_class'] : (!empty($svc['icon']) ? $svc['icon'] : ($icons[$i % count($icons)] ?? 'fa-cog'));
+        $desc  = $svc['short_description'] ?? ($svc['description'] ?? '');
       ?>
       <div class="col-md-6 col-xl-4 reveal" style="transition-delay:<?= ($i % 3) * 100 ?>ms">
         <div class="service-card">
@@ -649,7 +652,7 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
             <?= htmlspecialchars($svc['title']) ?>
           </h5>
           <p class="text-muted mb-3" style="font-size:.87rem;">
-            <?= htmlspecialchars($svc['description']) ?>
+            <?= htmlspecialchars($desc) ?>
           </p>
           <?php if (!empty($deliverables)): ?>
           <ul class="deliverable-list ps-0 mb-3">
@@ -730,10 +733,11 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
     <!-- Gallery filter tabs -->
     <div class="gallery-tabs d-flex justify-content-center gap-2 flex-wrap mb-5 reveal">
       <button class="btn-gtab active" data-gtab="all">All</button>
-      <button class="btn-gtab" data-gtab="operations">Operations</button>
-      <button class="btn-gtab" data-gtab="completed-sites">Completed Sites</button>
-      <button class="btn-gtab" data-gtab="events">Events</button>
-      <button class="btn-gtab" data-gtab="team">Team &amp; Infrastructure</button>
+      <button class="btn-gtab" data-gtab="supply">Supply &amp; Logistics</button>
+      <button class="btn-gtab" data-gtab="contracts">Contract Operations</button>
+      <button class="btn-gtab" data-gtab="catering">Catering</button>
+      <button class="btn-gtab" data-gtab="events">Event Planning</button>
+      <button class="btn-gtab" data-gtab="govt-tenders">Government &amp; Institutional</button>
     </div>
 
     <!-- Masonry gallery grid -->
@@ -929,8 +933,8 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
                 <input type="text" name="name" class="form-control" placeholder="Your full name" required>
               </div>
               <div class="col-sm-6">
-                <label class="form-label small fw-semibold">Company</label>
-                <input type="text" name="company" class="form-control" placeholder="Company name">
+                <label class="form-label small fw-semibold">Organization / Department</label>
+                <input type="text" name="company" class="form-control" placeholder="Company, Institution, or Dept.">
               </div>
               <div class="col-sm-6">
                 <label class="form-label small fw-semibold">Phone *</label>
@@ -944,15 +948,18 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
                 <label class="form-label small fw-semibold">Service Required</label>
                 <select name="service" id="contactServiceSelect" class="form-select">
                   <option value="">— Select a service —</option>
-                  <?php foreach ($services as $sv): ?>
-                  <option value="<?= htmlspecialchars($sv['title']) ?>"><?= htmlspecialchars($sv['title']) ?></option>
-                  <?php endforeach; ?>
+                  <option value="Supply">Supply</option>
+                  <option value="Contract Work">Contract Work</option>
+                  <option value="Catering">Catering</option>
+                  <option value="Event Planning">Event Planning</option>
+                  <option value="Government Tender Work">Government Tender Work</option>
+                  <option value="General / Multi-Service Enquiry">General / Multi-Service Enquiry</option>
                 </select>
               </div>
               <div class="col-12">
-                <label class="form-label small fw-semibold">Message *</label>
+                <label class="form-label small fw-semibold">Project / Tender / Event Details *</label>
                 <textarea name="message" class="form-control" rows="4"
-                          placeholder="Tell us about your project or enquiry..." required></textarea>
+                          placeholder="Share your supply, contract, catering, event, or tender requirements..." required></textarea>
               </div>
               <div class="col-12">
                 <button type="submit" class="btn btn-send w-100">
