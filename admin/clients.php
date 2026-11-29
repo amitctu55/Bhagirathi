@@ -183,51 +183,7 @@ $gstStates = [
 <div class="admin-wrapper">
 
     <!-- ═══════════════ SIDEBAR ═══════════════ -->
-    <aside class="admin-sidebar" id="adminSidebar">
-        <div class="sidebar-brand">
-            <img src="../assets/images/logo.png" alt="BE" onerror="this.style.display='none'">
-            <div class="sidebar-brand-text">
-                <div class="name">Bhagirathi Enterprises</div>
-                <div class="sub">Admin Panel</div>
-            </div>
-        </div>
-        <nav class="sidebar-nav">
-            <div class="sidebar-section-label">Overview</div>
-            <a href="index.php" class="sidebar-link"><i class="fa-solid fa-gauge-high"></i> Dashboard</a>
-
-            <div class="sidebar-section-label">Billing</div>
-            <a href="clients.php" class="sidebar-link active"><i class="fa-solid fa-users"></i> Clients</a>
-            <a href="catalog.php" class="sidebar-link"><i class="fa-solid fa-box-open"></i> Catalog</a>
-            <a href="quotations.php" class="sidebar-link"><i class="fa-solid fa-file-lines"></i> Quotations</a>
-            <a href="invoices.php" class="sidebar-link"><i class="fa-solid fa-file-invoice-dollar"></i> Invoices</a>
-            <a href="payments.php" class="sidebar-link"><i class="fa-solid fa-credit-card"></i> Payments</a>
-            <a href="reports.php" class="sidebar-link"><i class="fa-solid fa-chart-pie"></i> Reports</a>
-
-            <div class="sidebar-section-label">Website CMS</div>
-            <a href="services.php" class="sidebar-link"><i class="fa-solid fa-wrench"></i> Services</a>
-            <a href="projects.php" class="sidebar-link"><i class="fa-solid fa-diagram-project"></i> Projects</a>
-            <a href="gallery.php" class="sidebar-link"><i class="fa-solid fa-images"></i> Gallery</a>
-            <a href="leads.php" class="sidebar-link">
-                <i class="fa-solid fa-inbox"></i> Leads
-                <?php if ($leadBadgeCount > 0): ?><span class="badge-count"><?= $leadBadgeCount ?></span><?php endif; ?>
-            </a>
-
-            <div class="sidebar-section-label">Settings</div>
-            <a href="company-profile.php" class="sidebar-link"><i class="fa-solid fa-building"></i> Company Profile</a>
-        </nav>
-        <div class="sidebar-footer">
-            <div class="sidebar-user">
-                <div class="sidebar-avatar"><?= strtoupper(substr($currentAdmin['username'], 0, 1)) ?></div>
-                <div class="sidebar-user-info">
-                    <div class="name"><?= htmlspecialchars($currentAdmin['username']) ?></div>
-                    <div class="role"><?= htmlspecialchars($currentAdmin['role']) ?></div>
-                </div>
-            </div>
-            <a href="logout.php" class="btn-logout"><i class="fa-solid fa-right-from-bracket"></i> Sign Out</a>
-        </div>
-    </aside>
-
-    <div class="admin-sidebar-overlay" id="sidebarOverlay"></div>
+    <?php include 'partials/sidebar.php'; ?>
 
     <!-- ═══════════════ MAIN ═══════════════ -->
     <main class="admin-main">

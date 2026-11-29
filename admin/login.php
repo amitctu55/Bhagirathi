@@ -10,9 +10,8 @@
  *  - Session fixation prevention (session_regenerate_id)
  */
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+require_once dirname(__DIR__) . '/includes/security.php';
+start_secure_session();
 
 require_once dirname(__DIR__) . '/includes/db.php';
 require_once dirname(__DIR__) . '/includes/functions.php';
@@ -205,7 +204,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                      onerror="this.style.display='none';document.getElementById('logo-fallback').style.display='flex';">
                 <div id="logo-fallback" class="login-logo-fallback" style="display:none;">BE</div>
                 <h2>Bhagirathi Enterprises</h2>
-                <p>Admin Control Panel</p>
+                <p>Management, Accountant &amp; Finance Portal</p>
             </div>
 
             <!-- Error / Success Alerts -->

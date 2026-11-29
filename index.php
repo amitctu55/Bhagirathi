@@ -8,27 +8,37 @@
  */
 
 // ── Bootstrap application ─────────────────────────────────────────────────────
-session_start();
+require_once 'includes/security.php';
+start_secure_session();
 require_once 'includes/db.php';
 require_once 'includes/functions.php';
+require_once 'includes/cms-content.php';
+
+$cms      = get_site_sections(get_pdo());
+$cmsHero  = $cms['hero'];
+$cmsAbout = $cms['about'];
+$cmsHead  = $cms['headers'];
+$cmsCont  = $cms['contact'];
+$cmsFoot  = $cms['footer'];
 
 // ── Fetch: Company Settings ───────────────────────────────────────────────────
 $settings = get_company_settings();
-$company_name    = $settings['company_name']    ?? 'Bhagirathi Enterprises';
-$company_phone   = $settings['company_phone']   ?? '+91 98765 43210';
-$company_email   = $settings['company_email']   ?? 'info@bhagirathienterprises.com';
-$company_address = $settings['company_address'] ?? 'Dehradun, Uttarakhand, India';
+$company_name    = $settings['company_name']    ?? $cmsHero['brand_name'] ?? 'Bhagirathi Enterprises';
+$company_phone   = $settings['phone']           ?? $settings['company_phone']   ?? '+91 98765 43210';
+$company_email   = $settings['email']           ?? $settings['company_email']   ?? 'info@bhagirathi.online';
+$company_address = trim(($settings['address'] ?? $settings['company_address'] ?? 'Dehradun, Uttarakhand, India') . (!empty($settings['city']) ? ', ' . $settings['city'] : '') . (!empty($settings['state']) ? ', ' . $settings['state'] : '') . (!empty($settings['pincode']) ? ' - ' . $settings['pincode'] : ''), ', -');
 $company_gstin   = $settings['gstin']           ?? '05XXXXX0000X1ZX';
 $company_pan     = $settings['pan']             ?? 'XXXXX0000X';
-$company_msme    = $settings['msme_udyam']      ?? 'UDYAM-UK-00-0000000';
-$company_cin     = $settings['cin']             ?? 'U00000UK2016PTC000000';
+$company_msme    = $settings['msme_number']     ?? $settings['msme_udyam']      ?? 'UDYAM-UK-00-0000000';
+$company_cin     = $settings['cin']             ?: '—';
 $bank_name       = $settings['bank_name']       ?? 'State Bank of India';
-$bank_account    = $settings['bank_account']    ?? 'XXXXXXXXXXXXXXXX';
-$bank_ifsc       = $settings['bank_ifsc']       ?? 'SBIN0XXXXXX';
-$bank_branch     = $settings['bank_branch']     ?? 'Dehradun Main Branch';
-$bank_upi        = $settings['bank_upi']        ?? 'bhagirathi@sbi';
+$bank_account    = $settings['account_number']  ?? $settings['bank_account']    ?? 'XXXXXXXXXXXXXXXX';
+$bank_ifsc       = $settings['ifsc']            ?? $settings['bank_ifsc']       ?? 'SBIN0XXXXXX';
+$bank_branch     = $settings['branch']          ?? $settings['bank_branch']     ?? 'Dehradun Main Branch';
+$bank_upi        = $settings['upi_id']          ?: ($settings['bank_upi'] ?? '—');
 $working_hours   = $settings['working_hours']   ?? 'Mon–Sat: 9:00 AM – 6:00 PM';
-$whatsapp_no     = $settings['whatsapp']        ?? '919876543210';
+$whatsapp_no     = $settings['whatsapp']        ?? preg_replace('/\D+/', '', $company_phone);
+$logo_src        = (!empty($settings['logo_path']) && file_exists(__DIR__ . '/' . ltrim($settings['logo_path'], '/'))) ? ltrim($settings['logo_path'], '/') : 'assets/images/logo.png';
 
 // ── Fetch: Services (with fallback) ──────────────────────────────────────────
 $services = [];
@@ -330,11 +340,11 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
 
     <!-- Brand / Logo -->
     <a class="navbar-brand d-flex align-items-center gap-2" href="#hero">
-      <img src="assets/images/logo.png" alt="Bhagirathi Enterprises Logo" height="44"
+      <img src="<?= htmlspecialchars($logo_src) ?>" alt="<?= htmlspecialchars($company_name) ?> Logo" height="44"
            onerror="this.style.display='none'">
       <div>
-        <div class="brand-name">Bhagirathi Enterprises</div>
-        <div class="brand-est">Est. Excellence</div>
+        <div class="brand-name"><?= htmlspecialchars($cmsHero['brand_name']) ?></div>
+        <div class="brand-est"><?= htmlspecialchars($cmsHero['brand_sub']) ?></div>
       </div>
     </a>
 
@@ -355,7 +365,7 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
         <li class="nav-item"><a class="nav-link" href="#contact">Contact Us</a></li>
         <li class="nav-item ms-lg-2 mt-2 mt-lg-0">
           <button class="btn btn-quote" data-bs-toggle="modal" data-bs-target="#quoteModal">
-            <i class="fa-solid fa-paper-plane me-1"></i> Request a Quote
+            <i class="fa-solid fa-paper-plane me-1"></i> <?= htmlspecialchars($cmsCont['quote_btn_text']) ?>
           </button>
         </li>
       </ul>
@@ -375,43 +385,31 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
       <!-- Left: Content -->
       <div class="col-lg-6">
         <p class="hero-eyebrow mb-3 reveal">
-          <i class="fa-solid fa-mountain me-1"></i> ENTERPRISE SOLUTIONS | UTTARAKHAND
+          <i class="fa-solid fa-mountain me-1"></i> <?= htmlspecialchars($cmsHero['eyebrow']) ?>
         </p>
         <h1 class="hero-headline mb-4 reveal">
-          Rooted in Purity<br>&amp; Heritage.<br>
-          <span class="accent">Engineered for</span><br>Modern Excellence.
+          <?= htmlspecialchars($cmsHero['headline']) ?>
         </h1>
         <p class="hero-sub mb-4 reveal">
-          End-to-end enterprise solutions in infrastructure, supply, and project management.
-          Trusted by leading corporations across North India.
+          <?= htmlspecialchars($cmsHero['subheadline']) ?>
         </p>
         <div class="d-flex flex-wrap gap-3 reveal">
           <a href="#services" class="btn btn-hero-primary">
-            <i class="fa-solid fa-layer-group me-1"></i> Explore Our Services
+            <i class="fa-solid fa-layer-group me-1"></i> <?= htmlspecialchars($cmsHero['cta_primary']) ?>
           </a>
           <button class="btn btn-hero-outline" data-bs-toggle="modal" data-bs-target="#quoteModal">
-            <i class="fa-regular fa-calculator me-1"></i> Get Instant Estimate
+            <i class="fa-regular fa-calculator me-1"></i> <?= htmlspecialchars($cmsHero['cta_secondary']) ?>
           </button>
         </div>
 
         <!-- Stats strip -->
         <div class="stats-strip reveal">
+          <?php foreach ($cmsHero['stats'] as $st): ?>
           <div class="stat-item">
-            <div class="stat-num" data-count="150">0</div>
-            <div class="stat-label">Projects Done</div>
+            <div class="stat-num"><?= htmlspecialchars($st['value']) ?></div>
+            <div class="stat-label"><?= htmlspecialchars($st['label']) ?></div>
           </div>
-          <div class="stat-item">
-            <div class="stat-num" data-count="8">0</div>
-            <div class="stat-label">Years Active</div>
-          </div>
-          <div class="stat-item">
-            <div class="stat-num">100%</div>
-            <div class="stat-label">Quality</div>
-          </div>
-          <div class="stat-item">
-            <div class="stat-num" data-count="50">0</div>
-            <div class="stat-label">Clients</div>
-          </div>
+          <?php endforeach; ?>
         </div>
       </div><!-- /Left col -->
 
@@ -483,8 +481,8 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
               <i class="fa-solid fa-briefcase" style="color:#D4AF37"></i>
             </div>
             <div>
-              <div style="font-size:.78rem;color:rgba(255,255,255,.65)">Trusted by</div>
-              <div style="font-weight:700;">50+ Corporations</div>
+              <div style="font-size:.78rem;color:rgba(255,255,255,.65)"><?= htmlspecialchars($cmsHero['floating_trusted_label']) ?></div>
+              <div style="font-weight:700;"><?= htmlspecialchars($cmsHero['floating_trusted_value']) ?></div>
             </div>
           </div>
 
@@ -495,13 +493,13 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
             </div>
             <div>
               <div style="font-size:.78rem;color:rgba(255,255,255,.65)">Quality</div>
-              <div style="font-weight:700;">Assured ✓</div>
+              <div style="font-weight:700;"><?= htmlspecialchars($cmsHero['floating_badge_1']) ?></div>
             </div>
           </div>
 
           <!-- ISO badge -->
           <div class="iso-badge">
-            <i class="fa-solid fa-certificate me-1"></i> ISO Quality Standards ✓
+            <i class="fa-solid fa-certificate me-1"></i> <?= htmlspecialchars($cmsHero['floating_badge_2']) ?>
           </div>
 
         </div>
@@ -574,71 +572,39 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
 
       <!-- Right: Content -->
       <div class="col-lg-7 reveal-right">
-        <span class="section-label">OUR STORY</span>
+        <span class="section-label"><?= htmlspecialchars($cmsAbout['eyebrow']) ?></span>
         <h2 class="section-title fs-1 mb-4">
-          Built on Values.<br><span style="color:#0D8A72;">Driven by Excellence.</span>
+          <?= htmlspecialchars($cmsAbout['heading']) ?>
         </h2>
 
         <p class="text-muted mb-3">
-          Bhagirathi Enterprises is a proudly Uttarakhand-based enterprise, rooted in the values of
-          the sacred Bhagirathi river — purity, flow, and unstoppable force. Founded over 8 years ago,
-          we have grown from a regional supplier into a trusted infrastructure partner for leading
-          public and private organisations across North India.
-        </p>
-        <p class="text-muted mb-3">
-          Our core operations span infrastructure material supply, civil construction, project management
-          consultancy, and government liaising. We operate with a commitment to on-time delivery,
-          cost-efficiency, and zero-compromise quality standards that have earned us repeat mandates
-          from blue-chip corporations and government bodies alike.
+          <?= nl2br(htmlspecialchars($cmsAbout['story_p1'])) ?>
         </p>
         <p class="text-muted mb-4">
-          Headquartered in Dehradun and strategically positioned to service the entire Himalayan region
-          and North Indian plains, Bhagirathi Enterprises blends local expertise with professional
-          enterprise capabilities — delivering results that matter.
+          <?= nl2br(htmlspecialchars($cmsAbout['story_p2'])) ?>
         </p>
 
         <!-- Animated counters -->
         <div class="counter-grid mb-4">
+          <?php foreach ($cmsAbout['metrics'] as $mt): ?>
           <div class="counter-box">
-            <div class="c-num" data-count="150">0</div>
-            <div class="c-label">Projects Completed</div>
+            <div class="c-num"><?= htmlspecialchars($mt['value']) ?></div>
+            <div class="c-label"><?= htmlspecialchars($mt['label']) ?></div>
           </div>
-          <div class="counter-box">
-            <div class="c-num" data-count="50">0</div>
-            <div class="c-label">Happy Clients</div>
-          </div>
-          <div class="counter-box">
-            <div class="c-num" data-count="8">0</div>
-            <div class="c-label">Years of Experience</div>
-          </div>
-          <div class="counter-box">
-            <div class="c-num">100%</div>
-            <div class="c-label">Client Satisfaction</div>
-          </div>
+          <?php endforeach; ?>
         </div>
 
         <!-- Values -->
+        <?php $vIcons = ['fa-scale-balanced', 'fa-clock-rotate-left', 'fa-medal', 'fa-award'];
+        foreach ($cmsAbout['pillars'] as $idx => $pl): ?>
         <div class="value-item">
-          <div class="value-icon"><i class="fa-solid fa-scale-balanced"></i></div>
+          <div class="value-icon"><i class="fa-solid <?= $vIcons[$idx % count($vIcons)] ?>"></i></div>
           <div>
-            <div class="fw-600" style="font-weight:600;color:#0B2239;">Transparency &amp; Integrity</div>
-            <div class="text-muted" style="font-size:.87rem;">Every engagement is built on honest communication and clear documentation.</div>
+            <div class="fw-600" style="font-weight:600;color:#0B2239;"><?= htmlspecialchars($pl['title']) ?></div>
+            <div class="text-muted" style="font-size:.87rem;"><?= htmlspecialchars($pl['desc']) ?></div>
           </div>
         </div>
-        <div class="value-item">
-          <div class="value-icon"><i class="fa-solid fa-clock-rotate-left"></i></div>
-          <div>
-            <div class="fw-600" style="font-weight:600;color:#0B2239;">Timely Delivery</div>
-            <div class="text-muted" style="font-size:.87rem;">Deadlines are commitments — we plan backwards from delivery dates.</div>
-          </div>
-        </div>
-        <div class="value-item">
-          <div class="value-icon"><i class="fa-solid fa-medal"></i></div>
-          <div>
-            <div class="fw-600" style="font-weight:600;color:#0B2239;">Quality Assurance</div>
-            <div class="text-muted" style="font-size:.87rem;">ISO-aligned processes, material testing, and site inspections at every milestone.</div>
-          </div>
-        </div>
+        <?php endforeach; ?>
 
       </div><!-- /Right col -->
     </div><!-- /row -->
@@ -661,11 +627,10 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
   <div class="container">
 
     <div class="text-center mb-5 reveal">
-      <span class="section-label">WHAT WE DO</span>
-      <h2 class="section-title fs-1 mt-2">Comprehensive Enterprise Solutions</h2>
+      <span class="section-label"><?= htmlspecialchars($cmsHead['services_eyebrow']) ?></span>
+      <h2 class="section-title fs-1 mt-2"><?= htmlspecialchars($cmsHead['services_title']) ?></h2>
       <p class="text-muted mt-2 mx-auto" style="max-width:580px;">
-        From raw material procurement to turnkey project delivery — we provide the full spectrum
-        of infrastructure and enterprise services your business needs.
+        <?= htmlspecialchars($cmsHead['services_subtitle']) ?>
       </p>
     </div>
 
@@ -720,10 +685,10 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
   <div class="container">
 
     <div class="text-center mb-4 reveal">
-      <span class="section-label light">OUR WORK</span>
-      <h2 class="section-title fs-1 mt-2" style="color:#fff;">What We Have Done</h2>
+      <span class="section-label light"><?= htmlspecialchars($cmsHead['projects_eyebrow']) ?></span>
+      <h2 class="section-title fs-1 mt-2" style="color:#fff;"><?= htmlspecialchars($cmsHead['projects_title']) ?></h2>
       <p style="color:rgba(255,255,255,.65);max-width:540px;margin:auto;font-size:.95rem;">
-        A track record of excellence — from NHAI highways to government hospitals.
+        <?= htmlspecialchars($cmsHead['projects_subtitle']) ?>
       </p>
     </div>
 
@@ -757,9 +722,9 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
   <div class="container">
 
     <div class="text-center mb-4 reveal">
-      <span class="section-label">OUR WORK IN PICTURES</span>
-      <h2 class="section-title fs-1 mt-2">Gallery</h2>
-      <p class="text-muted mt-2">A visual journey through our projects, operations, and milestones.</p>
+      <span class="section-label"><?= htmlspecialchars($cmsHead['gallery_eyebrow']) ?></span>
+      <h2 class="section-title fs-1 mt-2"><?= htmlspecialchars($cmsHead['gallery_title']) ?></h2>
+      <p class="text-muted mt-2"><?= htmlspecialchars($cmsHead['gallery_subtitle']) ?></p>
     </div>
 
     <!-- Gallery filter tabs -->
@@ -830,10 +795,10 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
   <div class="container">
 
     <div class="text-center mb-5 reveal">
-      <span class="section-label light">TRUST &amp; COMPLIANCE</span>
-      <h2 class="section-title fs-1 mt-2" style="color:#fff;">Official Company Details</h2>
+      <span class="section-label light"><?= htmlspecialchars($cmsHead['company_eyebrow']) ?></span>
+      <h2 class="section-title fs-1 mt-2" style="color:#fff;"><?= htmlspecialchars($cmsHead['company_title']) ?></h2>
       <p style="color:rgba(255,255,255,.6);max-width:520px;margin:auto;font-size:.93rem;">
-        Fully registered, GST-compliant, and MSME-certified — here are our official credentials.
+        <?= htmlspecialchars($cmsHead['company_subtitle']) ?>
       </p>
     </div>
 
@@ -897,9 +862,9 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
   <div class="container">
 
     <div class="text-center mb-5 reveal">
-      <span class="section-label">GET IN TOUCH</span>
-      <h2 class="section-title fs-1 mt-2">Contact Us</h2>
-      <p class="text-muted mt-2">Ready to start your project? Let's talk.</p>
+      <span class="section-label"><?= htmlspecialchars($cmsHead['contact_eyebrow']) ?></span>
+      <h2 class="section-title fs-1 mt-2"><?= htmlspecialchars($cmsHead['contact_title']) ?></h2>
+      <p class="text-muted mt-2"><?= htmlspecialchars($cmsHead['contact_subtitle']) ?></p>
     </div>
 
     <div class="row g-5">
@@ -937,12 +902,12 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
           </div>
         </div>
 
-        <!-- Google Map embed — Dehradun generic coords -->
+        <!-- Google Map embed — dynamic from company address -->
         <div class="map-wrapper">
           <iframe
-            src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d110991.69428889813!2d77.9499!3d30.3165!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x390929c356c888af%3A0x4c3562c032518799!2sDehradun%2C%20Uttarakhand!5e0!3m2!1sen!2sin!4v1234567890123"
+            src="https://maps.google.com/maps?q=<?= urlencode($company_address) ?>&t=&z=15&ie=UTF8&iwloc=&output=embed"
             width="100%" height="240" style="border:0;display:block;" allowfullscreen="" loading="lazy"
-            referrerpolicy="no-referrer-when-downgrade" title="Bhagirathi Enterprises Location">
+            referrerpolicy="no-referrer-when-downgrade" title="<?= htmlspecialchars($company_name) ?> Location">
           </iframe>
         </div>
       </div><!-- /Left col -->
@@ -950,9 +915,12 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
       <!-- Right: Contact Form -->
       <div class="col-lg-7 reveal-right">
         <div class="p-4 p-md-5 bg-white rounded-4 shadow-sm">
-          <h4 class="mb-4" style="font-family:'Playfair Display',serif;color:#0B2239;">
-            Send Us a Message
+          <h4 class="mb-2" style="font-family:'Playfair Display',serif;color:#0B2239;">
+            <?= htmlspecialchars($cmsCont['form_title']) ?>
           </h4>
+          <?php if (!empty($cmsCont['form_subtitle'])): ?>
+          <p class="text-muted mb-4" style="font-size:.88rem;"><?= htmlspecialchars($cmsCont['form_subtitle']) ?></p>
+          <?php endif; ?>
           <form id="contactForm" class="contact-form" novalidate>
             <input type="hidden" name="source" value="contact-section">
             <div class="row g-3">
@@ -1010,16 +978,17 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
 
       <!-- Col 1: Brand + Social -->
       <div class="col-lg-4">
-        <div class="d-flex align-items-center gap-2 mb-3">
-          <img src="assets/images/logo.png" alt="Logo" height="40" onerror="this.style.display='none'">
+        <div class="d-flex align-items-center gap-3 mb-3">
+          <div style="width:52px;height:52px;border-radius:10px;background:#fff;border:1px solid rgba(212,175,55,.5);padding:4px;display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 4px 14px rgba(0,0,0,.25);">
+            <img src="<?= htmlspecialchars($logo_src) ?>" alt="<?= htmlspecialchars($company_name) ?> Logo" style="max-width:100%;max-height:100%;object-fit:contain;display:block;" onerror="this.parentElement.style.display='none'">
+          </div>
           <div>
-            <div style="font-family:'Playfair Display',serif;color:#fff;font-weight:700;font-size:1.1rem;">Bhagirathi Enterprises</div>
-            <div style="font-size:.65rem;color:#D4AF37;letter-spacing:.12em;">ROOTED IN PURITY &amp; HERITAGE</div>
+            <div style="font-family:'Playfair Display',serif;color:#fff;font-weight:700;font-size:1.15rem;line-height:1.2;"><?= htmlspecialchars($company_name) ?></div>
+            <div style="font-size:.68rem;color:#D4AF37;letter-spacing:.12em;text-transform:uppercase;margin-top:3px;"><?= htmlspecialchars($cmsFoot['tagline']) ?></div>
           </div>
         </div>
         <p class="mb-4" style="max-width:280px;">
-          Uttarakhand's trusted enterprise partner — delivering infrastructure excellence
-          across North India since 2016.
+          <?= htmlspecialchars($cmsFoot['bio']) ?>
         </p>
         <div class="footer-social mb-3">
           <a href="#" aria-label="LinkedIn"><i class="fa-brands fa-linkedin-in"></i></a>
@@ -1070,9 +1039,9 @@ $placeholder_labels  = ['Site Operations','Completed Project','Company Event','T
 
   <div class="footer-bottom">
     <div class="container d-flex flex-wrap justify-content-between align-items-center gap-2">
-      <p>&copy; <?= date('Y') ?> <?= htmlspecialchars($company_name) ?>. All rights reserved.</p>
+      <p><?= htmlspecialchars($cmsFoot['copyright']) ?></p>
       <div class="d-flex gap-3">
-        <a href="#" class="admin-link">Privacy Policy</a>
+        <a href="#company-details" class="admin-link" title="<?= htmlspecialchars($cmsFoot['privacy_note']) ?>">Privacy Policy</a>
         <a href="admin/" class="admin-link">Admin Login</a>
       </div>
     </div>

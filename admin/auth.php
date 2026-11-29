@@ -9,13 +9,15 @@
  * Provides: $currentAdmin (array)
  */
 
-// Start session if not already started
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
+require_once dirname(__DIR__) . '/includes/security.php';
+start_secure_session();
 
 require_once dirname(__DIR__) . '/includes/db.php';
 require_once dirname(__DIR__) . '/includes/functions.php';
+require_once dirname(__DIR__) . '/includes/rbac.php';
+require_once dirname(__DIR__) . '/includes/work-order-ledger.php';
+require_once dirname(__DIR__) . '/includes/payment-ledger.php';
+require_once dirname(__DIR__) . '/includes/cms-content.php';
 
 // Redirect unauthenticated visitors to the login page
 if (!is_logged_in()) {
@@ -37,3 +39,9 @@ if (!$currentAdmin) {
 // Keep session username in sync with DB
 $_SESSION['admin_username'] = $currentAdmin['username'];
 $_SESSION['admin_role']     = $currentAdmin['role'];
+
+// Load effective module permissions (role preset + per-user overrides)
+$currentPermissions = get_user_effective_permissions($pdo, $currentAdmin);
+
+// Enforce Role-Based Access Control on every protected admin page
+enforce_rbac((string)$currentAdmin['role'], basename($_SERVER['PHP_SELF']));

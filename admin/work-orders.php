@@ -21,12 +21,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'delete') {
         $id = (int)($_POST['id'] ?? 0);
-        $stmt = $pdo->prepare("SELECT status FROM work_orders WHERE id=?");
+        $stmt = $pdo->prepare("SELECT id FROM work_orders WHERE id=?");
         $stmt->execute([$id]);
-        $wo = $stmt->fetch();
-        if (!$wo) send_json_response('error', 'Work Order not found');
-        if ($wo['status'] !== 'draft') send_json_response('error', 'Only Draft work orders can be deleted.');
+        if (!$stmt->fetch()) send_json_response('error', 'Work Order not found');
 
+        $pdo->prepare("UPDATE quotations SET work_order_id=NULL, updated_at=NOW() WHERE work_order_id=?")->execute([$id]);
+        $pdo->prepare("UPDATE invoices SET work_order_id=NULL, updated_at=NOW() WHERE work_order_id=?")->execute([$id]);
         $pdo->prepare("DELETE FROM work_order_items WHERE work_order_id=?")->execute([$id]);
         $pdo->prepare("DELETE FROM work_orders WHERE id=?")->execute([$id]);
         send_json_response('success', 'Work Order deleted');
@@ -35,14 +35,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 // ── Fetch work orders ─────────────────────────────────────────
 $filter = sanitize_input($_GET['status'] ?? 'all');
-$allowedFilters = ['all', 'draft', 'finalised', 'quoted', 'invoiced'];
+$allowedFilters = ['all', 'draft', 'finalised', 'quoted', 'partially_invoiced', 'invoiced'];
 if (!in_array($filter, $allowedFilters, true)) $filter = 'all';
 
-$sql = "SELECT w.*, c.business_name, q.quotation_number, i.invoice_number
+$sql = "SELECT w.*, c.business_name,
+               COALESCE((SELECT SUM(qty) FROM work_order_items WHERE work_order_id = w.id), 0) AS total_ordered_qty,
+               COALESCE((SELECT SUM(quoted_qty) FROM work_order_items WHERE work_order_id = w.id), 0) AS total_quoted_qty,
+               COALESCE((SELECT SUM(invoiced_qty) FROM work_order_items WHERE work_order_id = w.id), 0) AS total_invoiced_qty
         FROM work_orders w
-        LEFT JOIN clients c ON w.client_id = c.id
-        LEFT JOIN quotations q ON w.converted_to_quotation_id = q.id
-        LEFT JOIN invoices i ON w.converted_to_invoice_id = i.id";
+        LEFT JOIN clients c ON w.client_id = c.id";
 $params = [];
 if ($filter !== 'all') {
     $sql .= " WHERE w.status = ?";
@@ -52,6 +53,16 @@ $sql .= " ORDER BY w.created_at DESC";
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $workOrders = $stmt->fetchAll();
+
+// Map all linked quotations and invoices per Work Order (1 : N)
+$woQuotesMap   = [];
+$woInvoicesMap = [];
+foreach ($pdo->query("SELECT id, work_order_id, quotation_number, status FROM quotations WHERE work_order_id IS NOT NULL ORDER BY id DESC")->fetchAll() as $qr) {
+    $woQuotesMap[(int)$qr['work_order_id']][] = $qr;
+}
+foreach ($pdo->query("SELECT id, work_order_id, invoice_number, payment_status FROM invoices WHERE work_order_id IS NOT NULL ORDER BY id DESC")->fetchAll() as $ir) {
+    $woInvoicesMap[(int)$ir['work_order_id']][] = $ir;
+}
 
 $counts = [];
 foreach ($allowedFilters as $s) {
@@ -93,7 +104,7 @@ foreach ($allowedFilters as $s) {
   <div class="admin-card mb-4">
     <div class="admin-card-body py-2">
       <div class="d-flex flex-wrap gap-2">
-        <?php foreach (['all'=>'All','draft'=>'Draft','finalised'=>'Finalised','quoted'=>'Quoted','invoiced'=>'Invoiced'] as $key=>$label): ?>
+        <?php foreach (['all'=>'All','draft'=>'Draft','finalised'=>'Finalised','quoted'=>'Quoted','partially_invoiced'=>'Partial Inv.','invoiced'=>'Invoiced'] as $key=>$label): ?>
         <a href="?status=<?= $key ?>" class="btn-action <?= $filter===$key?'edit':'view' ?>">
           <?= $label ?> <span class="badge bg-secondary ms-1"><?= $counts[$key] ?></span>
         </a>
@@ -118,7 +129,13 @@ foreach ($allowedFilters as $s) {
             <th>Actions</th>
           </tr></thead>
           <tbody>
-            <?php foreach ($workOrders as $w): ?>
+            <?php foreach ($workOrders as $w):
+              $wid       = (int)$w['id'];
+              $woQuotes  = $woQuotesMap[$wid]   ?? [];
+              $woInvs    = $woInvoicesMap[$wid] ?? [];
+              $ordQty    = (float)$w['total_ordered_qty'];
+              $invQty    = (float)$w['total_invoiced_qty'];
+            ?>
             <tr>
               <td><strong class="text-navy"><?= htmlspecialchars($w['work_order_number']) ?></strong></td>
               <td><?= htmlspecialchars($w['business_name'] ?? '—') ?></td>
@@ -128,49 +145,52 @@ foreach ($allowedFilters as $s) {
               <td class="fw-semibold"><?= format_currency($w['grand_total']) ?></td>
               <td>
                 <span class="badge-status <?= [
-                  'draft'     => 'badge-draft',
-                  'finalised' => 'badge-sent',
-                  'quoted'    => 'badge-paid',
-                  'invoiced'  => 'badge-converted',
-                ][$w['status']] ?? 'badge-draft' ?>"><?= ucfirst($w['status']) ?></span>
+                  'draft'              => 'badge-draft',
+                  'finalised'          => 'badge-sent',
+                  'quoted'             => 'badge-paid',
+                  'partially_invoiced' => 'badge-partial',
+                  'invoiced'           => 'badge-converted',
+                ][$w['status']] ?? 'badge-draft' ?>"><?= ucwords(str_replace('_', ' ', $w['status'])) ?></span>
+                <?php if ($ordQty > 0): ?>
+                  <div class="text-muted mt-1" style="font-size:.72rem;">
+                    Inv: <?= rtrim(rtrim(number_format($invQty, 2), '0'), '.') ?> / <?= rtrim(rtrim(number_format($ordQty, 2), '0'), '.') ?>
+                  </div>
+                <?php endif; ?>
               </td>
-              <td style="font-size:.78rem;">
-                <?php if ($w['converted_to_quotation_id']): ?>
-                  <div><a href="quotation-new.php?id=<?= (int)$w['converted_to_quotation_id'] ?>" class="text-teal fw-semibold"><?= htmlspecialchars($w['quotation_number'] ?: 'Quotation #'.$w['converted_to_quotation_id']) ?></a></div>
-                <?php endif; ?>
-                <?php if ($w['converted_to_invoice_id']): ?>
-                  <div><a href="quotation-new.php?inv_id=<?= (int)$w['converted_to_invoice_id'] ?>" class="text-navy fw-semibold"><?= htmlspecialchars($w['invoice_number'] ?: 'Invoice #'.$w['converted_to_invoice_id']) ?></a></div>
-                <?php endif; ?>
-                <?php if (!$w['converted_to_quotation_id'] && !$w['converted_to_invoice_id']): ?>
+              <td style="font-size:.76rem;">
+                <?php foreach ($woQuotes as $lq): ?>
+                  <div><a href="quotation-view.php?id=<?= (int)$lq['id'] ?>" class="text-teal fw-semibold"><i class="fas fa-file-alt me-1"></i><?= htmlspecialchars($lq['quotation_number']) ?></a></div>
+                <?php endforeach; ?>
+                <?php foreach ($woInvs as $li): ?>
+                  <div><a href="invoice-view.php?id=<?= (int)$li['id'] ?>" class="text-navy fw-semibold"><i class="fas fa-file-invoice-dollar me-1"></i><?= htmlspecialchars($li['invoice_number']) ?></a></div>
+                <?php endforeach; ?>
+                <?php if (!$woQuotes && !$woInvs): ?>
                   <span class="text-muted">—</span>
                 <?php endif; ?>
               </td>
               <td>
                 <div class="d-flex flex-wrap gap-1">
-                  <a href="work-order-new.php?id=<?= (int)$w['id'] ?>" class="btn-action view" title="<?= $w['status']==='draft'?'View / Edit':'View Work Order' ?>">
+                  <a href="work-order-view.php?id=<?= $wid ?>" class="btn-action view" title="View / Print / PDF">
                     <i class="fas fa-eye"></i>
                   </a>
+                  <a href="work-order-new.php?id=<?= $wid ?>" class="btn-action edit" title="Edit Work Order">
+                    <i class="fas fa-edit"></i>
+                  </a>
                   <?php if ($w['status'] === 'draft'): ?>
-                    <a href="work-order-new.php?id=<?= (int)$w['id'] ?>" class="btn-action edit" title="Edit Draft">
-                      <i class="fas fa-edit"></i>
-                    </a>
-                    <button type="button" class="btn-action pdf btn-finalise" data-id="<?= (int)$w['id'] ?>" data-no="<?= htmlspecialchars($w['work_order_number']) ?>" title="Finalise Work Order">
+                    <button type="button" class="btn-action pdf btn-finalise" data-id="<?= $wid ?>" data-no="<?= htmlspecialchars($w['work_order_number']) ?>" title="Finalise Work Order">
                       <i class="fas fa-lock"></i>
                     </button>
-                    <button type="button" class="btn-action delete btn-delete" data-id="<?= (int)$w['id'] ?>" data-no="<?= htmlspecialchars($w['work_order_number']) ?>" title="Delete Draft">
-                      <i class="fas fa-trash"></i>
-                    </button>
-                  <?php endif; ?>
-                  <?php if ($w['status'] === 'finalised' && !$w['converted_to_quotation_id']): ?>
-                    <a href="quotation-new.php?from_work_order=<?= (int)$w['id'] ?>" class="btn-action edit" title="Create Quotation">
+                  <?php else: ?>
+                    <a href="quotation-new.php?from_work_order=<?= $wid ?>" class="btn-action edit" title="+ New Quotation">
                       <i class="fas fa-file-alt"></i>
                     </a>
-                  <?php endif; ?>
-                  <?php if (in_array($w['status'], ['finalised', 'quoted'], true) && !$w['converted_to_invoice_id']): ?>
-                    <a href="quotation-new.php?doc_type=invoice&from_work_order=<?= (int)$w['id'] ?>" class="btn-action pdf" title="Create Tax Invoice">
+                    <a href="quotation-new.php?doc_type=invoice&from_work_order=<?= $wid ?>" class="btn-action pdf" title="+ New Tax Invoice">
                       <i class="fas fa-file-invoice-dollar"></i>
                     </a>
                   <?php endif; ?>
+                  <button type="button" class="btn-action delete btn-delete" data-id="<?= $wid ?>" data-no="<?= htmlspecialchars($w['work_order_number']) ?>" title="Delete Work Order">
+                    <i class="fas fa-trash"></i>
+                  </button>
                 </div>
               </td>
             </tr>

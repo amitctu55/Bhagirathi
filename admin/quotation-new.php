@@ -23,26 +23,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $terms     = sanitize_input($_POST['terms_conditions'] ?? '');
     $status    = sanitize_input($_POST['save_status'] ?? 'draft');
 
-    // Totals from hidden fields
-    $sub   = (float)$_POST['h_subtotal']  ?? 0;
-    $disc  = (float)$_POST['h_discount']  ?? 0;
-    $tax   = (float)$_POST['h_taxable']   ?? 0;
-    $cgst  = (float)$_POST['h_cgst']      ?? 0;
-    $sgst  = (float)$_POST['h_sgst']      ?? 0;
-    $igst  = (float)$_POST['h_igst']      ?? 0;
-    $round = (float)$_POST['h_roundoff']  ?? 0;
-    $grand = (float)$_POST['h_grand']     ?? 0;
-    $words = sanitize_input($_POST['h_words'] ?? '');
-
-    // Parse line items
+    // Parse & validate line items strictly on server
     $items = [];
     if (!empty($_POST['items'])) {
         foreach ($_POST['items'] as $row) {
             if (empty($row['name'])) continue;
-            $qty     = (float)($row['qty']      ?? 1);
-            $rate    = (float)($row['rate']     ?? 0);
-            $discP   = (float)($row['discount'] ?? 0);
-            $gstR    = (float)($row['gst_rate'] ?? 18);
+            $qty     = max(0.0, (float)($row['qty']      ?? 1));
+            $rate    = max(0.0, (float)($row['rate']     ?? 0));
+            $discP   = min(100.0, max(0.0, (float)($row['discount'] ?? 0)));
+            $gstR    = max(0.0, (float)($row['gst_rate'] ?? 18));
             $gross   = $qty * $rate;
             $discA   = $gross * ($discP / 100);
             $taxable = $gross - $discA;
@@ -61,9 +50,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'sgst'      => $isIgst ? 0 : ($taxable * $gstR / 100 / 2),
                 'igst'      => $isIgst ? ($taxable * $gstR / 100) : 0,
                 'total'     => $taxable + ($taxable * $gstR / 100),
+                'wo_item_id'=> !empty($row['wo_item_id']) ? (int)$row['wo_item_id'] : null,
             ];
         }
     }
+
+    // Always recompute totals on the server (never trust client-submitted totals)
+    $srvTot = compute_server_doc_totals($items);
+    $sub   = $srvTot['sub'];
+    $disc  = $srvTot['disc'];
+    $tax   = $srvTot['tax'];
+    $cgst  = $srvTot['cgst'];
+    $sgst  = $srvTot['sgst'];
+    $igst  = $srvTot['igst'];
+    $round = $srvTot['round'];
+    $grand = $srvTot['grand'];
+    $words = $srvTot['words'];
 
     if ($docType === 'quotation') {
         $date       = sanitize_input($_POST['doc_date']     ?? date('Y-m-d'));
@@ -85,9 +87,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
         // Insert items
-        $si = $pdo->prepare("INSERT INTO quotation_items (quotation_id,item_name,description,hsn_sac_code,unit,qty,rate,discount_percent,taxable_amount,gst_rate,cgst_amount,sgst_amount,igst_amount,total_amount,sort_order) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+        $si = $pdo->prepare("INSERT INTO quotation_items (quotation_id,work_order_item_id,item_name,description,hsn_sac_code,unit,qty,rate,discount_percent,taxable_amount,gst_rate,cgst_amount,sgst_amount,igst_amount,total_amount,sort_order) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
         foreach ($items as $i => $it) {
-            $si->execute([$qtnId,$it['name'],$it['desc'],$it['hsn'],$it['unit'],$it['qty'],$it['rate'],$it['discount'],$it['taxable'],$it['gst_rate'],$it['cgst'],$it['sgst'],$it['igst'],$it['total'],$i+1]);
+            $si->execute([$qtnId,$it['wo_item_id'],$it['name'],$it['desc'],$it['hsn'],$it['unit'],$it['qty'],$it['rate'],$it['discount'],$it['taxable'],$it['gst_rate'],$it['cgst'],$it['sgst'],$it['igst'],$it['total'],$i+1]);
+        }
+        $linkedWoQ = (int)($_POST['from_work_order'] ?? 0);
+        if (!$linkedWoQ && $editId) {
+            $wqs = $pdo->prepare("SELECT work_order_id FROM quotations WHERE id=?");
+            $wqs->execute([$qtnId]);
+            $linkedWoQ = (int)($wqs->fetchColumn() ?: 0);
+        }
+        if ($linkedWoQ > 0) {
+            sync_work_order_fulfillment($pdo, $linkedWoQ);
         }
         $_SESSION['flash'] = 'Quotation saved successfully!';
         redirect(BASE_URL.'/admin/quotations.php');
@@ -104,6 +115,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ->execute([$clientId,$date,$dueDate,$subject,$pos,$posCode,$poNo,$eWay,$vehNo,$sub,$disc,$tax,$cgst,$sgst,$igst,$round,$grand,$words,$notes,$terms,$editId]);
             $pdo->prepare("DELETE FROM invoice_items WHERE invoice_id=?")->execute([$editId]);
             $invId = $editId;
+            sync_invoice_payment_status($pdo, $invId);
         } else {
             $invNo = generate_invoice_number($pdo);
             $fromQtnPost = (int)($_POST['from_quotation'] ?? 0) ?: null;
@@ -113,8 +125,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $wq->execute([$fromQtnPost]);
                 $fromWoPost = (int)($wq->fetchColumn() ?: 0) ?: null;
             }
-            $pdo->prepare("INSERT INTO invoices (invoice_number,quotation_id,work_order_id,client_id,invoice_date,due_date,subject,place_of_supply,place_of_supply_state_code,po_number,eway_bill_number,vehicle_number,subtotal,total_discount,taxable_value,cgst_amount,sgst_amount,igst_amount,round_off,grand_total,amount_in_words,notes,terms_conditions,payment_status,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'unpaid','active',NOW(),NOW())")
-                ->execute([$invNo,$fromQtnPost,$fromWoPost,$clientId,$date,$dueDate,$subject,$pos,$posCode,$poNo,$eWay,$vehNo,$sub,$disc,$tax,$cgst,$sgst,$igst,$round,$grand,$words,$notes,$terms]);
+            $pdo->prepare("INSERT INTO invoices (invoice_number,quotation_id,work_order_id,client_id,invoice_date,due_date,subject,place_of_supply,place_of_supply_state_code,po_number,eway_bill_number,vehicle_number,subtotal,total_discount,taxable_value,cgst_amount,sgst_amount,igst_amount,round_off,grand_total,paid_amount,balance_due,amount_in_words,notes,terms_conditions,payment_status,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0.00,?,?,?,?,'unpaid','active',NOW(),NOW())")
+                ->execute([$invNo,$fromQtnPost,$fromWoPost,$clientId,$date,$dueDate,$subject,$pos,$posCode,$poNo,$eWay,$vehNo,$sub,$disc,$tax,$cgst,$sgst,$igst,$round,$grand,$grand,$words,$notes,$terms]);
             $invId = $pdo->lastInsertId();
             if ($fromQtnPost) {
                 $pdo->prepare("UPDATE quotations SET status='converted',converted_to_invoice_id=?,updated_at=NOW() WHERE id=?")
@@ -125,9 +137,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ->execute([$invId, $fromWoPost]);
             }
         }
-        $si = $pdo->prepare("INSERT INTO invoice_items (invoice_id,item_name,description,hsn_sac_code,unit,qty,rate,discount_percent,taxable_amount,gst_rate,cgst_amount,sgst_amount,igst_amount,total_amount,sort_order) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+        $si = $pdo->prepare("INSERT INTO invoice_items (invoice_id,work_order_item_id,item_name,description,hsn_sac_code,unit,qty,rate,discount_percent,taxable_amount,gst_rate,cgst_amount,sgst_amount,igst_amount,total_amount,sort_order) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
         foreach ($items as $i => $it) {
-            $si->execute([$invId,$it['name'],$it['desc'],$it['hsn'],$it['unit'],$it['qty'],$it['rate'],$it['discount'],$it['taxable'],$it['gst_rate'],$it['cgst'],$it['sgst'],$it['igst'],$it['total'],$i+1]);
+            $si->execute([$invId,$it['wo_item_id'],$it['name'],$it['desc'],$it['hsn'],$it['unit'],$it['qty'],$it['rate'],$it['discount'],$it['taxable'],$it['gst_rate'],$it['cgst'],$it['sgst'],$it['igst'],$it['total'],$i+1]);
+        }
+        $linkedWoI = (int)($_POST['from_work_order'] ?? 0);
+        if (!$linkedWoI && $editId) {
+            $wis = $pdo->prepare("SELECT work_order_id FROM invoices WHERE id=?");
+            $wis->execute([$invId]);
+            $linkedWoI = (int)($wis->fetchColumn() ?: 0);
+        }
+        if ($linkedWoI > 0) {
+            sync_work_order_fulfillment($pdo, $linkedWoI);
         }
         $_SESSION['flash'] = 'Invoice saved successfully!';
         redirect(BASE_URL.'/admin/invoices.php');
@@ -161,12 +182,19 @@ if ($fromQtn) {
     $doc['from_work_order'] = $doc['work_order_id'] ?? 0;
     unset($doc['id']);
 }
-// Pre-fill from finalised work order
+// Pre-fill from finalised work order (using remaining unquoted/uninvoiced quantities)
+$woLedger = null;
 if ($fromWo) {
     $doc = $pdo->prepare("SELECT * FROM work_orders WHERE id=?");
     $doc->execute([$fromWo]); $doc = $doc->fetch();
-    $qi  = $pdo->prepare("SELECT * FROM work_order_items WHERE work_order_id=? ORDER BY sort_order");
-    $qi->execute([$fromWo]); $docItems = $qi->fetchAll();
+    $woLedger = get_work_order_ledger($pdo, $fromWo);
+    $docItems = [];
+    foreach ($woLedger['items'] as $li) {
+        $remQty = ($docType === 'invoice') ? $li['remaining_uninvoiced'] : $li['remaining_unquoted'];
+        $li['work_order_item_id'] = $li['id'];
+        $li['qty'] = ($remQty > 0) ? $remQty : $li['ordered_qty'];
+        $docItems[] = $li;
+    }
     if ($docType === 'invoice') {
         $doc['invoice_number'] = generate_invoice_number($pdo);
     } else {
@@ -216,12 +244,28 @@ $stateCodes = ['01'=>'Jammu & Kashmir','02'=>'Himachal Pradesh','03'=>'Punjab','
   <div class="topbar-actions d-flex gap-2">
     <?php if ($editId && $docType === 'quotation'): ?>
       <a href="quotation-view.php?id=<?= $editId ?>" class="btn-admin-primary"><i class="fas fa-file-invoice me-1"></i>View Quotation</a>
+    <?php elseif ($editId && $docType === 'invoice'): ?>
+      <a href="invoice-view.php?id=<?= $editId ?>" class="btn-admin-primary"><i class="fas fa-file-invoice-dollar me-1"></i>View Tax Invoice</a>
     <?php endif; ?>
     <a href="<?= $docType==='quotation'?'quotations':'invoices' ?>.php" class="btn-admin-secondary"><i class="fas fa-arrow-left me-1"></i>Back</a>
   </div>
 </div>
 
 <div class="admin-content">
+<?php if ($woLedger && $doc): ?>
+  <div class="alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div>
+      <i class="fas fa-clipboard-list me-2"></i>
+      <strong>Linked to Work Order <?= htmlspecialchars($doc['work_order_number'] ?? '#'.$fromWo) ?>:</strong>
+      Ordered: <strong><?= rtrim(rtrim(number_format($woLedger['totals']['ordered'], 2), '0'), '.') ?></strong> |
+      Already Quoted: <strong><?= rtrim(rtrim(number_format($woLedger['totals']['quoted'], 2), '0'), '.') ?></strong> |
+      Already Invoiced: <strong><?= rtrim(rtrim(number_format($woLedger['totals']['invoiced'], 2), '0'), '.') ?></strong> |
+      Remaining <?= $docType==='invoice'?'to Invoice':'to Quote' ?>:
+      <strong class="text-danger"><?= rtrim(rtrim(number_format($docType==='invoice'?$woLedger['totals']['remaining_uninvoiced']:$woLedger['totals']['remaining_unquoted'], 2), '0'), '.') ?></strong>
+    </div>
+    <a href="work-order-view.php?id=<?= (int)$fromWo ?>" class="btn-action view"><i class="fas fa-eye me-1"></i>View Ledger</a>
+  </div>
+<?php endif; ?>
 <form method="POST" id="billingForm">
   <input type="hidden" name="doc_type" value="<?= $docType ?>">
   <input type="hidden" name="edit_id"  value="<?= $editId ?>">
@@ -478,13 +522,14 @@ window.ITEM_CATALOG = <?= json_encode(array_map(fn($c)=>[
 
 // Pre-existing items (for edit mode)
 window.PREFILL_ITEMS = <?= json_encode(array_map(fn($it)=>[
-    'name'    => $it['item_name'],
-    'hsn'     => $it['hsn_sac_code'],
-    'unit'    => $it['unit'],
-    'qty'     => $it['qty'],
-    'rate'    => $it['rate'],
-    'discount'=> $it['discount_percent'],
-    'gst_rate'=> $it['gst_rate'],
+    'wo_item_id' => $it['work_order_item_id'] ?? null,
+    'name'       => $it['item_name'],
+    'hsn'        => $it['hsn_sac_code'],
+    'unit'       => $it['unit'],
+    'qty'        => $it['qty'],
+    'rate'       => $it['rate'],
+    'discount'   => $it['discount_percent'],
+    'gst_rate'   => $it['gst_rate'],
 ], $docItems)) ?>;
 
 // Client data map

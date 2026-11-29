@@ -2,10 +2,27 @@
 require_once 'auth.php';
 $pdo = get_pdo();
 
-// ── CSV Export ─────────────────────────────────────────────────
+// ── Filters ───────────────────────────────────────────────────
+$fy    = get_financial_year();
+[$fyS] = explode('-', $fy);
+$from  = sanitize_input($_GET['from'] ?? ($fyS . '-04-01'));
+$to    = sanitize_input($_GET['to']   ?? date('Y-m-d'));
+$clientFilter = (int)($_GET['client_id'] ?? 0);
+$gstinFilter  = strtoupper(trim(sanitize_input($_GET['gstin'] ?? '')));
+
+$whereSql = "i.invoice_date BETWEEN ? AND ? AND i.status='active'";
+$whereParams = [$from, $to];
+if ($clientFilter > 0) {
+    $whereSql .= " AND i.client_id = ?";
+    $whereParams[] = $clientFilter;
+}
+if ($gstinFilter !== '') {
+    $whereSql .= " AND UPPER(COALESCE(c.gstin,'')) LIKE ?";
+    $whereParams[] = '%' . $gstinFilter . '%';
+}
+
+// ── CSV Export (Monthly or Invoice-wise) ───────────────────────
 if (isset($_GET['export']) && $_GET['export'] === 'csv') {
-    $from = sanitize_input($_GET['from'] ?? date('Y-04-01'));
-    $to   = sanitize_input($_GET['to']   ?? date('Y-m-d'));
     $rows = $pdo->prepare("
         SELECT DATE_FORMAT(i.invoice_date,'%Y-%m') as month,
                COALESCE(SUM(i.taxable_value),0) as taxable,
@@ -14,42 +31,87 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
                COALESCE(SUM(i.igst_amount),0)   as igst,
                COALESCE(SUM(i.cgst_amount+i.sgst_amount+i.igst_amount),0) as total_tax,
                COALESCE(SUM(i.grand_total),0) as grand_total
-        FROM invoices i WHERE i.invoice_date BETWEEN ? AND ? AND i.status='active'
+        FROM invoices i
+        LEFT JOIN clients c ON i.client_id = c.id
+        WHERE $whereSql
         GROUP BY month ORDER BY month");
-    $rows->execute([$from,$to]);
+    $rows->execute($whereParams);
     $data = $rows->fetchAll();
 
     header('Content-Type: text/csv');
-    header('Content-Disposition: attachment; filename="gst-report-'.date('Ymd').'.csv"');
+    header('Content-Disposition: attachment; filename="gst-monthly-summary-'.date('Ymd').'.csv"');
     $f = fopen('php://output','w');
     fputcsv($f,['Month','Taxable Value','CGST','SGST','IGST','Total Tax','Grand Total']);
     foreach ($data as $row) {
         fputcsv($f,[$row['month'],
-            number_format($row['taxable'],2), number_format($row['cgst'],2),
-            number_format($row['sgst'],2),    number_format($row['igst'],2),
-            number_format($row['total_tax'],2),number_format($row['grand_total'],2)]);
+            number_format($row['taxable'],2,'.',''), number_format($row['cgst'],2,'.',''),
+            number_format($row['sgst'],2,'.',''),    number_format($row['igst'],2,'.',''),
+            number_format($row['total_tax'],2,'.',''),number_format($row['grand_total'],2,'.','')]);
+    }
+    fclose($f); exit;
+}
+
+if (isset($_GET['export']) && $_GET['export'] === 'invoices_csv') {
+    $invStmt = $pdo->prepare("
+        SELECT i.invoice_number, i.invoice_date, c.business_name, c.gstin,
+               i.place_of_supply, i.place_of_supply_state_code,
+               i.taxable_value, i.cgst_amount, i.sgst_amount, i.igst_amount,
+               (i.cgst_amount+i.sgst_amount+i.igst_amount) AS total_tax,
+               i.grand_total, i.payment_status
+        FROM invoices i
+        LEFT JOIN clients c ON i.client_id = c.id
+        WHERE $whereSql
+        ORDER BY i.invoice_date DESC, i.id DESC");
+    $invStmt->execute($whereParams);
+
+    header('Content-Type: text/csv');
+    header('Content-Disposition: attachment; filename="gst-invoice-register-'.date('Ymd').'.csv"');
+    $f = fopen('php://output', 'w');
+    fputcsv($f, ['Invoice No.','Date','Client Name','Client GSTIN','Place of Supply','Taxable Amount','CGST','SGST','IGST','Total Tax','Invoice Total','Payment Status']);
+    foreach ($invStmt->fetchAll() as $r) {
+        $pos = ($r['place_of_supply_state_code'] ? $r['place_of_supply_state_code'].' - ' : '') . ($r['place_of_supply'] ?? '');
+        fputcsv($f, [
+            $r['invoice_number'], $r['invoice_date'], $r['business_name'] ?? '',
+            $r['gstin'] ?: 'Unregistered', $pos,
+            number_format((float)$r['taxable_value'],2,'.',''),
+            number_format((float)$r['cgst_amount'],2,'.',''),
+            number_format((float)$r['sgst_amount'],2,'.',''),
+            number_format((float)$r['igst_amount'],2,'.',''),
+            number_format((float)$r['total_tax'],2,'.',''),
+            number_format((float)$r['grand_total'],2,'.',''),
+            strtoupper($r['payment_status'])
+        ]);
     }
     fclose($f); exit;
 }
 
 // ── Fetch report data ──────────────────────────────────────────
-$fy    = get_financial_year();
-[$fyS] = explode('-',$fy);
-$from  = sanitize_input($_GET['from'] ?? ($fyS.'-04-01'));
-$to    = sanitize_input($_GET['to']   ?? date('Y-m-d'));
+$clientsList = $pdo->query("SELECT id, business_name, gstin FROM clients WHERE status='active' ORDER BY business_name")->fetchAll();
 
 $monthly = $pdo->prepare("
-    SELECT DATE_FORMAT(invoice_date,'%b %Y') as label,
-           DATE_FORMAT(invoice_date,'%Y-%m') as ym,
-           SUM(taxable_value) as taxable, SUM(cgst_amount) as cgst,
-           SUM(sgst_amount) as sgst, SUM(igst_amount) as igst,
-           SUM(cgst_amount+sgst_amount+igst_amount) as total_tax,
-           SUM(grand_total) as grand_total,
+    SELECT DATE_FORMAT(i.invoice_date,'%b %Y') as label,
+           DATE_FORMAT(i.invoice_date,'%Y-%m') as ym,
+           SUM(i.taxable_value) as taxable, SUM(i.cgst_amount) as cgst,
+           SUM(i.sgst_amount) as sgst, SUM(i.igst_amount) as igst,
+           SUM(i.cgst_amount+i.sgst_amount+i.igst_amount) as total_tax,
+           SUM(i.grand_total) as grand_total,
            COUNT(*) as inv_count
-    FROM invoices WHERE invoice_date BETWEEN ? AND ? AND status='active'
+    FROM invoices i
+    LEFT JOIN clients c ON i.client_id = c.id
+    WHERE $whereSql
     GROUP BY ym,label ORDER BY ym");
-$monthly->execute([$from,$to]);
+$monthly->execute($whereParams);
 $rows = $monthly->fetchAll();
+
+$invRegStmt = $pdo->prepare("
+    SELECT i.*, c.business_name, c.gstin AS client_gstin,
+           (i.cgst_amount+i.sgst_amount+i.igst_amount) AS total_tax
+    FROM invoices i
+    LEFT JOIN clients c ON i.client_id = c.id
+    WHERE $whereSql
+    ORDER BY i.invoice_date DESC, i.id DESC");
+$invRegStmt->execute($whereParams);
+$invoiceRegister = $invRegStmt->fetchAll();
 
 $totals = ['taxable'=>0,'cgst'=>0,'sgst'=>0,'igst'=>0,'total_tax'=>0,'grand'=>0];
 foreach ($rows as $r) {
@@ -62,10 +124,10 @@ foreach ($rows as $r) {
 }
 
 // B2B vs B2C
-$b2b = $pdo->prepare("SELECT COUNT(*) as cnt, COALESCE(SUM(i.taxable_value),0) as taxable, COALESCE(SUM(i.grand_total),0) as total FROM invoices i JOIN clients c ON i.client_id=c.id WHERE c.client_type='B2B' AND i.invoice_date BETWEEN ? AND ? AND i.status='active'");
-$b2b->execute([$from,$to]); $b2bData = $b2b->fetch();
-$b2c = $pdo->prepare("SELECT COUNT(*) as cnt, COALESCE(SUM(i.taxable_value),0) as taxable, COALESCE(SUM(i.grand_total),0) as total FROM invoices i JOIN clients c ON i.client_id=c.id WHERE c.client_type='B2C' AND i.invoice_date BETWEEN ? AND ? AND i.status='active'");
-$b2c->execute([$from,$to]); $b2cData = $b2c->fetch();
+$b2b = $pdo->prepare("SELECT COUNT(*) as cnt, COALESCE(SUM(i.taxable_value),0) as taxable, COALESCE(SUM(i.grand_total),0) as total FROM invoices i LEFT JOIN clients c ON i.client_id=c.id WHERE c.client_type='B2B' AND $whereSql");
+$b2b->execute($whereParams); $b2bData = $b2b->fetch();
+$b2c = $pdo->prepare("SELECT COUNT(*) as cnt, COALESCE(SUM(i.taxable_value),0) as taxable, COALESCE(SUM(i.grand_total),0) as total FROM invoices i LEFT JOIN clients c ON i.client_id=c.id WHERE (c.client_type='B2C' OR c.client_type IS NULL) AND $whereSql");
+$b2c->execute($whereParams); $b2cData = $b2c->fetch();
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -84,38 +146,57 @@ $b2c->execute([$from,$to]); $b2cData = $b2c->fetch();
 <div class="admin-topbar">
   <button class="btn-action view me-2 d-lg-none" id="sidebarToggle"><i class="fas fa-bars"></i></button>
   <div class="topbar-title">GST Summary Report — FY <?= $fy ?></div>
-  <div class="topbar-actions">
-    <a href="?export=csv&from=<?= $from ?>&to=<?= $to ?>" class="btn-admin-secondary"><i class="fas fa-download me-1"></i>Export CSV</a>
+  <div class="topbar-actions d-flex flex-wrap gap-2">
+    <a href="?export=csv&from=<?= urlencode($from) ?>&to=<?= urlencode($to) ?>&client_id=<?= $clientFilter ?>&gstin=<?= urlencode($gstinFilter) ?>" class="btn-admin-secondary"><i class="fas fa-download me-1"></i>Monthly CSV</a>
+    <a href="?export=invoices_csv&from=<?= urlencode($from) ?>&to=<?= urlencode($to) ?>&client_id=<?= $clientFilter ?>&gstin=<?= urlencode($gstinFilter) ?>" class="btn-admin-primary"><i class="fas fa-file-csv me-1"></i>Invoice Register CSV</a>
+    <button type="button" onclick="window.print()" class="btn-action view"><i class="fas fa-print me-1"></i>Print</button>
   </div>
 </div>
 <div class="admin-content">
 
-  <!-- Date Filter -->
+  <!-- Date & Client Filter -->
   <div class="admin-card mb-4">
     <div class="admin-card-body">
       <form method="GET" class="row g-3 align-items-end">
-        <div class="col-md-3">
+        <div class="col-md-2">
           <label class="admin-form-label">From Date</label>
-          <input type="date" name="from" class="admin-form-control" value="<?= $from ?>">
-        </div>
-        <div class="col-md-3">
-          <label class="admin-form-label">To Date</label>
-          <input type="date" name="to" class="admin-form-control" value="<?= $to ?>">
+          <input type="date" name="from" class="admin-form-control" value="<?= htmlspecialchars($from) ?>">
         </div>
         <div class="col-md-2">
-          <button type="submit" class="btn-admin-primary w-100"><i class="fas fa-filter me-1"></i>Apply</button>
+          <label class="admin-form-label">To Date</label>
+          <input type="date" name="to" class="admin-form-control" value="<?= htmlspecialchars($to) ?>">
         </div>
-        <div class="col-md-4 d-flex gap-2">
+        <div class="col-md-3">
+          <label class="admin-form-label">Client</label>
+          <select name="client_id" class="admin-form-control">
+            <option value="0">All Clients</option>
+            <?php foreach ($clientsList as $cl): ?>
+              <option value="<?= (int)$cl['id'] ?>" <?= $clientFilter===(int)$cl['id']?'selected':'' ?>>
+                <?= htmlspecialchars($cl['business_name']) ?>
+              </option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label class="admin-form-label">GSTIN Filter</label>
+          <input type="text" name="gstin" class="admin-form-control text-uppercase" value="<?= htmlspecialchars($gstinFilter) ?>" placeholder="e.g. 09AA...">
+        </div>
+        <div class="col-md-3 d-flex gap-2">
+          <button type="submit" class="btn-admin-primary flex-fill"><i class="fas fa-filter me-1"></i>Apply</button>
+          <a href="reports.php" class="btn-admin-secondary">Reset</a>
+        </div>
+        <div class="col-12 d-flex flex-wrap gap-2 pt-1">
           <?php
           $q1s=$fyS.'-04-01'; $q1e=$fyS.'-06-30';
           $q2s=$fyS.'-07-01'; $q2e=$fyS.'-09-30';
           $q3s=$fyS.'-10-01'; $q3e=$fyS.'-12-31';
           $q4s=($fyS+1).'-01-01'; $q4e=($fyS+1).'-03-31';
           ?>
-          <a href="?from=<?=$q1s?>&to=<?=$q1e?>" class="btn-admin-secondary">Q1</a>
-          <a href="?from=<?=$q2s?>&to=<?=$q2e?>" class="btn-admin-secondary">Q2</a>
-          <a href="?from=<?=$q3s?>&to=<?=$q3e?>" class="btn-admin-secondary">Q3</a>
-          <a href="?from=<?=$q4s?>&to=<?=$q4e?>" class="btn-admin-secondary">Q4</a>
+          <span class="text-muted align-self-center" style="font-size:.8rem;">Quick FY <?= $fy ?>:</span>
+          <a href="?from=<?=$q1s?>&to=<?=$q1e?>" class="btn-action view">Q1 (Apr–Jun)</a>
+          <a href="?from=<?=$q2s?>&to=<?=$q2e?>" class="btn-action view">Q2 (Jul–Sep)</a>
+          <a href="?from=<?=$q3s?>&to=<?=$q3e?>" class="btn-action view">Q3 (Oct–Dec)</a>
+          <a href="?from=<?=$q4s?>&to=<?=$q4e?>" class="btn-action view">Q4 (Jan–Mar)</a>
         </div>
       </form>
     </div>
@@ -203,7 +284,49 @@ $b2c->execute([$from,$to]); $b2cData = $b2c->fetch();
         </table>
       </div>
     </div>
+    <!-- Invoice-wise GST Register -->
+  <div class="admin-card mt-4">
+    <div class="admin-card-header d-flex justify-content-between align-items-center">
+      <h6 class="mb-0"><i class="fas fa-file-invoice-dollar"></i> Invoice-wise GST Register (<?= count($invoiceRegister) ?>)</h6>
+    </div>
+    <div class="admin-card-body p-0">
+      <div class="table-responsive">
+        <table class="admin-table w-100">
+          <thead><tr>
+            <th>Invoice No.</th><th>Date</th><th>Client Name</th><th>Client GSTIN</th>
+            <th>Place of Supply</th><th>Taxable</th><th>CGST</th><th>SGST</th><th>IGST</th>
+            <th>Total Tax</th><th>Invoice Total</th><th>Payment</th>
+          </tr></thead>
+          <tbody>
+            <?php foreach ($invoiceRegister as $ir): ?>
+            <tr>
+              <td><a href="invoice-view.php?id=<?= (int)$ir['id'] ?>" class="fw-semibold text-navy"><?= htmlspecialchars($ir['invoice_number']) ?></a></td>
+              <td><?= date('d M Y', strtotime($ir['invoice_date'])) ?></td>
+              <td><?= htmlspecialchars($ir['business_name'] ?? '—') ?></td>
+              <td><code><?= htmlspecialchars($ir['client_gstin'] ?: 'Unregistered') ?></code></td>
+              <td><?= htmlspecialchars(($ir['place_of_supply_state_code'] ? $ir['place_of_supply_state_code'].' — ' : '') . ($ir['place_of_supply'] ?? '—')) ?></td>
+              <td><?= format_currency((float)$ir['taxable_value']) ?></td>
+              <td><?= format_currency((float)$ir['cgst_amount']) ?></td>
+              <td><?= format_currency((float)$ir['sgst_amount']) ?></td>
+              <td><?= format_currency((float)$ir['igst_amount']) ?></td>
+              <td class="fw-semibold"><?= format_currency((float)$ir['total_tax']) ?></td>
+              <td class="fw-bold text-navy"><?= format_currency((float)$ir['grand_total']) ?></td>
+              <td>
+                <span class="badge-status <?= [
+                  'unpaid'=>'badge-unpaid','partial'=>'badge-partial','paid'=>'badge-paid'
+                ][$ir['payment_status']] ?? 'badge-draft' ?>"><?= strtoupper($ir['payment_status']) ?></span>
+              </td>
+            </tr>
+            <?php endforeach; ?>
+            <?php if (!$invoiceRegister): ?>
+            <tr><td colspan="12" class="text-center text-muted py-4">No invoices match the selected filters.</td></tr>
+            <?php endif; ?>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
+</div>
 </div>
 </div>
 </div>

@@ -7,45 +7,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
 
     if ($action === 'record_payment') {
-        $invId   = (int)$_POST['invoice_id'];
-        $amount  = (float)$_POST['amount'];
-        $mode    = sanitize_input($_POST['payment_mode']);
-        $date    = sanitize_input($_POST['payment_date']);
-        $ref     = sanitize_input($_POST['transaction_reference'] ?? '');
-        $bank    = sanitize_input($_POST['bank_name'] ?? '');
-        $cheque  = sanitize_input($_POST['cheque_number'] ?? '');
-        $notes   = sanitize_input($_POST['notes'] ?? '');
-
-        if ($amount <= 0) send_json_response('error','Amount must be > 0');
-
-        $pdo->prepare("INSERT INTO payments (invoice_id,payment_date,amount,payment_mode,transaction_reference,bank_name,cheque_number,notes,created_at) VALUES (?,?,?,?,?,?,?,?,NOW())")
-            ->execute([$invId,$date,$amount,$mode,$ref,$bank,$cheque,$notes]);
-
-        // Update invoice paid_amount / balance / status
-        $inv = $pdo->prepare("SELECT grand_total, paid_amount FROM invoices WHERE id=?");
-        $inv->execute([$invId]);
-        $row = $inv->fetch();
-        $newPaid = $row['paid_amount'] + $amount;
-        $balance = $row['grand_total'] - $newPaid;
-        $payStatus = $balance <= 0.01 ? 'paid' : ($newPaid > 0 ? 'partial' : 'unpaid');
-        $pdo->prepare("UPDATE invoices SET paid_amount=?,balance_due=?,payment_status=?,updated_at=NOW() WHERE id=?")
-            ->execute([$newPaid, max(0,$balance), $payStatus, $invId]);
-
-        send_json_response('success','Payment recorded');
+        try {
+            $res = save_invoice_payment($pdo, [
+                'invoice_id'            => (int)($_POST['invoice_id'] ?? 0),
+                'amount'                => (float)($_POST['amount'] ?? 0),
+                'payment_mode'          => sanitize_input($_POST['payment_mode'] ?? 'NEFT'),
+                'payment_date'          => sanitize_input($_POST['payment_date'] ?? date('Y-m-d')),
+                'transaction_reference' => sanitize_input($_POST['transaction_reference'] ?? ''),
+                'bank_name'             => sanitize_input($_POST['bank_name'] ?? ''),
+                'cheque_number'         => sanitize_input($_POST['cheque_number'] ?? ''),
+                'notes'                 => sanitize_input($_POST['notes'] ?? ''),
+            ]);
+            send_json_response('success', 'Payment recorded. Balance due: ' . format_currency($res['balance_due']), $res);
+        } catch (Throwable $e) {
+            send_json_response('error', $e->getMessage());
+        }
     }
 
     if ($action === 'delete') {
         $id = (int)$_POST['id'];
+        $woLookup = $pdo->prepare("SELECT work_order_id FROM invoices WHERE id=?");
+        $woLookup->execute([$id]);
+        $woId = (int)($woLookup->fetchColumn() ?: 0);
+
+        $pdo->prepare("UPDATE quotations SET converted_to_invoice_id=NULL, status=IF(status='converted','accepted',status), updated_at=NOW() WHERE converted_to_invoice_id=?")->execute([$id]);
+        $pdo->prepare("UPDATE work_orders SET converted_to_invoice_id=NULL WHERE converted_to_invoice_id=?")->execute([$id]);
         $pdo->prepare("DELETE FROM invoice_items WHERE invoice_id=?")->execute([$id]);
         $pdo->prepare("DELETE FROM payments WHERE invoice_id=?")->execute([$id]);
         $pdo->prepare("DELETE FROM invoices WHERE id=?")->execute([$id]);
+        if ($woId > 0) {
+            sync_work_order_fulfillment($pdo, $woId);
+        }
         send_json_response('success','Invoice deleted');
     }
 }
 
 // ── Fetch invoices ─────────────────────────────────────────────
 $filter = sanitize_input($_GET['status'] ?? 'all');
-$sql    = "SELECT i.*, c.business_name, c.phone as client_phone FROM invoices i LEFT JOIN clients c ON i.client_id=c.id";
+$sql    = "SELECT i.*, c.business_name, c.phone as client_phone, q.quotation_number, w.work_order_number
+           FROM invoices i
+           LEFT JOIN clients c ON i.client_id=c.id
+           LEFT JOIN quotations q ON i.quotation_id=q.id
+           LEFT JOIN work_orders w ON i.work_order_id=w.id";
 $params = [];
 if ($filter !== 'all') { $sql .= " WHERE i.payment_status=?"; $params[] = $filter; }
 $sql .= " ORDER BY i.created_at DESC";
@@ -81,7 +84,8 @@ $totalPend  = (float)$pdo->query("SELECT COALESCE(SUM(balance_due),0) FROM invoi
 <div class="admin-topbar">
   <button class="btn-action view me-2 d-lg-none" id="sidebarToggle"><i class="fas fa-bars"></i></button>
   <div class="topbar-title">Tax Invoices</div>
-  <div class="topbar-actions">
+  <div class="topbar-actions d-flex gap-2">
+    <a href="quotations.php" class="btn-admin-secondary"><i class="fas fa-file-alt me-1"></i>Quotations</a>
     <a href="quotation-new.php?doc_type=invoice" class="btn-admin-primary"><i class="fas fa-plus"></i> New Invoice</a>
   </div>
 </div>
@@ -126,7 +130,7 @@ $totalPend  = (float)$pdo->query("SELECT COALESCE(SUM(balance_due),0) FROM invoi
         <table id="invTable" class="admin-table w-100">
           <thead><tr>
             <th>Invoice No.</th><th>Client</th><th>Date</th><th>Grand Total</th>
-            <th>Paid</th><th>Balance</th><th>Status</th><th>Actions</th>
+            <th>Paid</th><th>Balance</th><th>Linked Docs</th><th>Status</th><th>Actions</th>
           </tr></thead>
           <tbody>
             <?php foreach ($invoices as $inv): ?>
@@ -137,11 +141,23 @@ $totalPend  = (float)$pdo->query("SELECT COALESCE(SUM(balance_due),0) FROM invoi
               <td class="fw-semibold"><?= format_currency($inv['grand_total']) ?></td>
               <td class="text-success fw-semibold"><?= format_currency($inv['paid_amount']) ?></td>
               <td class="<?= $inv['balance_due']>0?'text-danger fw-semibold':'' ?>"><?= format_currency($inv['balance_due']) ?></td>
+              <td style="font-size:.78rem;">
+                <?php if (!empty($inv['quotation_id'])): ?>
+                  <div><a href="quotation-view.php?id=<?= (int)$inv['quotation_id'] ?>" class="text-teal fw-semibold"><i class="fas fa-file-alt me-1"></i><?= htmlspecialchars($inv['quotation_number'] ?: 'Quotation #'.$inv['quotation_id']) ?></a></div>
+                <?php endif; ?>
+                <?php if (!empty($inv['work_order_id'])): ?>
+                  <div><a href="work-order-new.php?id=<?= (int)$inv['work_order_id'] ?>" class="text-navy fw-semibold"><i class="fas fa-clipboard-list me-1"></i><?= htmlspecialchars($inv['work_order_number'] ?: 'WO #'.$inv['work_order_id']) ?></a></div>
+                <?php endif; ?>
+                <?php if (empty($inv['quotation_id']) && empty($inv['work_order_id'])): ?>
+                  <span class="text-muted">—</span>
+                <?php endif; ?>
+              </td>
               <td><span class="badge-status <?= [
                 'unpaid'=>'badge-unpaid','partial'=>'badge-partial','paid'=>'badge-paid'
               ][$inv['payment_status']] ?? 'badge-draft' ?>"><?= ucfirst($inv['payment_status']) ?></span></td>
               <td>
-                <a href="quotation-new.php?inv_id=<?= $inv['id'] ?>" class="btn-action view"><i class="fas fa-eye"></i></a>
+                <a href="invoice-view.php?id=<?= $inv['id'] ?>" class="btn-action view" title="View Formatted Tax Invoice"><i class="fas fa-eye"></i></a>
+                <a href="quotation-new.php?inv_id=<?= $inv['id'] ?>" class="btn-action edit" title="Edit Invoice"><i class="fas fa-edit"></i></a>
                 <?php if ($inv['payment_status'] !== 'paid'): ?>
                 <button class="btn-action edit btn-pay"
                   data-id="<?= $inv['id'] ?>"

@@ -33,14 +33,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $saveStatus = 'draft';
     }
 
-    // Prevent editing non-draft work orders
+    $existingStatus = null;
+    $existingFinalisedAt = null;
     if ($editId > 0) {
-        $chk = $pdo->prepare("SELECT status FROM work_orders WHERE id=?");
+        $chk = $pdo->prepare("SELECT status, finalised_at FROM work_orders WHERE id=?");
         $chk->execute([$editId]);
         $existing = $chk->fetch();
-        if (!$existing || $existing['status'] !== 'draft') {
-            $_SESSION['flash'] = 'Finalised work orders are locked and cannot be edited.';
-            redirect(BASE_URL . '/admin/work-order-new.php?id=' . $editId);
+        if ($existing) {
+            $existingStatus = $existing['status'];
+            $existingFinalisedAt = $existing['finalised_at'];
         }
     }
 
@@ -67,28 +68,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect(BASE_URL . '/admin/work-order-new.php' . ($editId ? '?id=' . $editId : ''));
     }
 
-    // Totals from hidden fields
-    $sub   = (float)($_POST['h_subtotal'] ?? 0);
-    $disc  = (float)($_POST['h_discount'] ?? 0);
-    $tax   = (float)($_POST['h_taxable']  ?? 0);
-    $cgst  = (float)($_POST['h_cgst']     ?? 0);
-    $sgst  = (float)($_POST['h_sgst']     ?? 0);
-    $igst  = (float)($_POST['h_igst']     ?? 0);
-    $round = (float)($_POST['h_roundoff'] ?? 0);
-    $grand = (float)($_POST['h_grand']    ?? 0);
-    $words = sanitize_input($_POST['h_words'] ?? '');
-
-    // Parse line items (1-1 piece rate)
+    // Parse & validate line items (1-1 piece rate) strictly on server
     $items = [];
     $sellerState = $company['state_code'] ?? '05';
     $isIgst      = $posCode !== $sellerState;
     if (!empty($_POST['items'])) {
         foreach ($_POST['items'] as $row) {
             if (empty($row['name'])) continue;
-            $qty     = (float)($row['qty']      ?? 1);
-            $rate    = (float)($row['rate']     ?? 0);
-            $discP   = (float)($row['discount'] ?? 0);
-            $gstR    = (float)($row['gst_rate'] ?? 18);
+            $qty     = max(0.0, (float)($row['qty']      ?? 1));
+            $rate    = max(0.0, (float)($row['rate']     ?? 0));
+            $discP   = min(100.0, max(0.0, (float)($row['discount'] ?? 0)));
+            $gstR    = max(0.0, (float)($row['gst_rate'] ?? 18));
             $gross   = $qty * $rate;
             $discA   = $gross * ($discP / 100);
             $taxable = $gross - $discA;
@@ -110,13 +100,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
+    // Always recompute totals on the server (never trust client-submitted totals)
+    $srvTot = compute_server_doc_totals($items);
+    $sub   = $srvTot['sub'];
+    $disc  = $srvTot['disc'];
+    $tax   = $srvTot['tax'];
+    $cgst  = $srvTot['cgst'];
+    $sgst  = $srvTot['sgst'];
+    $igst  = $srvTot['igst'];
+    $round = $srvTot['round'];
+    $grand = $srvTot['grand'];
+    $words = $srvTot['words'];
+
     $date         = sanitize_input($_POST['doc_date'] ?? date('Y-m-d'));
     $deliveryDate = sanitize_input($_POST['delivery_date'] ?? '') ?: null;
-    $finalisedAt  = ($saveStatus === 'finalised') ? date('Y-m-d H:i:s') : null;
+    $finalStatus  = $saveStatus;
+    if ($editId && in_array($existingStatus, ['quoted', 'invoiced'], true) && $saveStatus === 'finalised') {
+        $finalStatus = $existingStatus;
+    }
+    $finalisedAt  = $existingFinalisedAt ?: (($finalStatus !== 'draft') ? date('Y-m-d H:i:s') : null);
 
     if ($editId) {
         $pdo->prepare("UPDATE work_orders SET client_id=?,work_order_date=?,delivery_date=?,subject=?,place_of_supply=?,place_of_supply_state_code=?,subtotal=?,total_discount=?,taxable_value=?,cgst_amount=?,sgst_amount=?,igst_amount=?,round_off=?,grand_total=?,amount_in_words=?,notes=?,terms_conditions=?,status=?,finalised_at=?,updated_at=NOW() WHERE id=?")
-            ->execute([$clientId,$date,$deliveryDate,$subject,$pos,$posCode,$sub,$disc,$tax,$cgst,$sgst,$igst,$round,$grand,$words,$notes,$terms,$saveStatus,$finalisedAt,$editId]);
+            ->execute([$clientId,$date,$deliveryDate,$subject,$pos,$posCode,$sub,$disc,$tax,$cgst,$sgst,$igst,$round,$grand,$words,$notes,$terms,$finalStatus,$finalisedAt,$editId]);
         $pdo->prepare("DELETE FROM work_order_items WHERE work_order_id=?")->execute([$editId]);
         $woId = $editId;
     } else {
@@ -130,6 +136,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     foreach ($items as $i => $it) {
         $si->execute([$woId,$it['name'],$it['desc'],$it['hsn'],$it['unit'],$it['qty'],$it['rate'],$it['discount'],$it['taxable'],$it['gst_rate'],$it['cgst'],$it['sgst'],$it['igst'],$it['total'],$i+1]);
     }
+    sync_work_order_fulfillment($pdo, (int)$woId);
 
     $_SESSION['flash'] = $saveStatus === 'finalised'
         ? 'Work Order finalised and 1-1 piece rates locked!'
@@ -153,7 +160,7 @@ if ($editId) {
     $docItems = $qi->fetchAll();
 }
 
-$isLocked = $doc && $doc['status'] !== 'draft';
+$isLocked = false;
 $clients  = $pdo->query("SELECT * FROM clients WHERE status='active' ORDER BY business_name")->fetchAll();
 $catalog  = $pdo->query("SELECT * FROM items_catalog WHERE status='active' ORDER BY item_name")->fetchAll();
 $autoNumber = $editId ? ($doc['work_order_number'] ?? '') : generate_work_order_number($pdo);
@@ -189,7 +196,10 @@ $autoNumber = $editId ? ($doc['work_order_number'] ?? '') : generate_work_order_
       ][$doc['status']] ?? 'badge-draft' ?>"><?= ucfirst($doc['status']) ?></span>
     <?php endif; ?>
   </div>
-  <div class="topbar-actions">
+  <div class="topbar-actions d-flex gap-2">
+    <?php if ($editId): ?>
+      <a href="work-order-view.php?id=<?= $editId ?>" class="btn-admin-primary"><i class="fas fa-file-alt me-1"></i>View / PDF</a>
+    <?php endif; ?>
     <a href="work-orders.php" class="btn-admin-secondary"><i class="fas fa-arrow-left me-1"></i>Back</a>
   </div>
 </div>
@@ -443,14 +453,13 @@ $autoNumber = $editId ? ($doc['work_order_number'] ?? '') : generate_work_order_
         <!-- Action Buttons -->
         <div class="admin-card">
           <div class="admin-card-body d-grid gap-2">
-            <?php if (!$isLocked): ?>
-              <button type="submit" name="save_status" value="draft" class="btn-admin-secondary">
-                <i class="fas fa-save me-1"></i>Save Draft
-              </button>
-              <button type="submit" name="save_status" value="finalised" class="btn-admin-primary" onclick="return confirm('Finalise Work Order and lock the 1-1 piece rates?')">
-                <i class="fas fa-lock me-1"></i>Finalise Work Order
-              </button>
-            <?php else: ?>
+            <button type="submit" name="save_status" value="draft" class="btn-admin-secondary">
+              <i class="fas fa-save me-1"></i>Save Draft
+            </button>
+            <button type="submit" name="save_status" value="finalised" class="btn-admin-primary">
+              <i class="fas fa-check-circle me-1"></i><?= ($doc && $doc['status'] !== 'draft') ? 'Save Changes' : 'Finalise Work Order' ?>
+            </button>
+            <?php if ($doc && $doc['status'] !== 'draft'): ?>
               <?php if ($doc['status'] === 'finalised' && !$doc['converted_to_quotation_id']): ?>
                 <a href="quotation-new.php?from_work_order=<?= (int)$doc['id'] ?>" class="btn-admin-primary justify-content-center">
                   <i class="fas fa-file-alt me-1"></i>Create Quotation
@@ -462,12 +471,12 @@ $autoNumber = $editId ? ($doc['work_order_number'] ?? '') : generate_work_order_
                 </a>
               <?php endif; ?>
               <?php if ($doc['converted_to_quotation_id']): ?>
-                <a href="quotation-new.php?id=<?= (int)$doc['converted_to_quotation_id'] ?>" class="btn-action view w-100 justify-content-center">
+                <a href="quotation-view.php?id=<?= (int)$doc['converted_to_quotation_id'] ?>" class="btn-action view w-100 justify-content-center">
                   <i class="fas fa-external-link-alt me-1"></i>Open Linked Quotation
                 </a>
               <?php endif; ?>
               <?php if ($doc['converted_to_invoice_id']): ?>
-                <a href="quotation-new.php?inv_id=<?= (int)$doc['converted_to_invoice_id'] ?>" class="btn-action view w-100 justify-content-center">
+                <a href="invoice-view.php?id=<?= (int)$doc['converted_to_invoice_id'] ?>" class="btn-action view w-100 justify-content-center">
                   <i class="fas fa-external-link-alt me-1"></i>Open Linked Tax Invoice
                 </a>
               <?php endif; ?>

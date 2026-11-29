@@ -130,6 +130,7 @@ const GSTBilling = (() => {
     const pRate = prefill?.rate !== undefined && prefill?.rate !== null && prefill?.rate !== '' ? parseFloat(prefill.rate) : '';
     const pDisc = prefill?.discount !== undefined && prefill?.discount !== null ? parseFloat(prefill.discount) : 0;
     const pGst  = prefill?.gst_rate !== undefined && prefill?.gst_rate !== null ? String(parseFloat(prefill.gst_rate)) : '18';
+    const pWoItemId = prefill?.wo_item_id ?? '';
 
     const tr = document.createElement('tr');
     tr.className = 'line-item-row';
@@ -137,6 +138,7 @@ const GSTBilling = (() => {
     tr.innerHTML = `
       <td class="text-center" style="width:36px;">
         <span class="row-num text-muted" style="font-size:.8rem;">${rowCount}</span>
+        <input type="hidden" name="items[${rowCount}][wo_item_id]" class="item-wo-id" value="${pWoItemId}">
       </td>
       <td style="min-width:200px;">
         <input type="text" name="items[${rowCount}][name]" 
