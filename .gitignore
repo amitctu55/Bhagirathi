@@ -1,0 +1,13 @@
+# Uploaded user/admin media (keep folder structure)
+uploads/gallery/*
+uploads/projects/*
+uploads/qr/*
+uploads/signatures/*
+!uploads/**/.gitkeep
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
