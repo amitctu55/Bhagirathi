@@ -5,8 +5,24 @@ $pdo = get_pdo();
 $success = '';
 $error   = '';
 
-// ── POST: Save settings ────────────────────────────────────────
+// ── POST: Save settings or delete uploaded asset ───────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $deleteCol = $_POST['delete_asset'] ?? '';
+    $allowedAssetCols = ['logo_path', 'upi_qr_path', 'signature_path', 'stamp_path'];
+    if ($deleteCol !== '' && in_array($deleteCol, $allowedAssetCols, true)) {
+        $stmt = $pdo->prepare("SELECT `$deleteCol` FROM company_settings WHERE id = 1");
+        $stmt->execute();
+        $oldPath = (string)($stmt->fetchColumn() ?: '');
+        if ($oldPath !== '') {
+            $baseDir  = realpath(dirname(__DIR__));
+            $fullPath = realpath(dirname(__DIR__) . '/' . ltrim($oldPath, '/'));
+            if ($baseDir && $fullPath && str_starts_with($fullPath, $baseDir) && is_file($fullPath)) {
+                @unlink($fullPath);
+            }
+        }
+        $pdo->prepare("UPDATE company_settings SET `$deleteCol` = NULL, updated_at = NOW() WHERE id = 1")->execute();
+        $success = 'Image removed successfully.';
+    } else {
     $tab = $_POST['tab'] ?? 'general';
 
     if ($tab === 'general') {
@@ -102,6 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->prepare("UPDATE admins SET password=? WHERE id=?")->execute([$hash,$currentAdmin['id']]);
             $success = 'Password changed successfully.';
         }
+    }
     }
 }
 
@@ -252,7 +269,12 @@ $stateCodes = [
             <div class="form-section">
               <div class="form-section-title"><i class="fas fa-image"></i> Company Logo</div>
               <?php if (!empty($cs['logo_path'])): ?>
-              <img src="../<?= htmlspecialchars($cs['logo_path']) ?>" alt="Logo" class="mb-3 rounded" style="max-height:80px;">
+              <div class="d-flex align-items-center gap-2 mb-3">
+                <img src="../<?= htmlspecialchars($cs['logo_path']) ?>" alt="Logo" class="rounded border p-1" style="max-height:80px;">
+                <button type="submit" name="delete_asset" value="logo_path" formnovalidate class="btn-action delete" title="Delete Logo" onclick="return confirm('Delete Company Logo?')">
+                  <i class="fas fa-trash"></i>
+                </button>
+              </div>
               <?php endif; ?>
               <input type="file" name="logo" class="admin-form-control" accept=".png,.jpg,.jpeg,.svg,.webp">
               <small class="text-muted">PNG/JPG/SVG, max 2MB</small>
@@ -302,7 +324,12 @@ $stateCodes = [
             <div class="form-section">
               <div class="form-section-title"><i class="fas fa-qrcode"></i> UPI QR Code</div>
               <?php if (!empty($cs['upi_qr_path'])): ?>
-              <img src="../<?= htmlspecialchars($cs['upi_qr_path']) ?>" alt="UPI QR" class="mb-2 rounded" style="max-height:120px;">
+              <div class="d-flex align-items-center gap-2 mb-2">
+                <img src="../<?= htmlspecialchars($cs['upi_qr_path']) ?>" alt="UPI QR" class="rounded border p-1" style="max-height:120px;">
+                <button type="submit" name="delete_asset" value="upi_qr_path" formnovalidate class="btn-action delete" title="Delete UPI QR" onclick="return confirm('Delete UPI QR Code?')">
+                  <i class="fas fa-trash"></i>
+                </button>
+              </div>
               <?php endif; ?>
               <input type="file" name="upi_qr" class="admin-form-control" accept=".png,.jpg,.jpeg">
             </div>
@@ -344,14 +371,24 @@ $stateCodes = [
               <div class="mb-3">
                 <label class="admin-form-label">Authorized Signature</label>
                 <?php if (!empty($cs['signature_path'])): ?>
-                <img src="../<?= htmlspecialchars($cs['signature_path']) ?>" alt="Signature" class="mb-2 d-block" style="max-height:60px;">
+                <div class="d-flex align-items-center gap-2 mb-2">
+                  <img src="../<?= htmlspecialchars($cs['signature_path']) ?>" alt="Signature" class="rounded border p-1" style="max-height:60px;">
+                  <button type="submit" name="delete_asset" value="signature_path" formnovalidate class="btn-action delete" title="Delete Signature" onclick="return confirm('Delete Authorized Signature?')">
+                    <i class="fas fa-trash"></i>
+                  </button>
+                </div>
                 <?php endif; ?>
                 <input type="file" name="signature" class="admin-form-control" accept=".png,.jpg,.jpeg">
               </div>
               <div>
                 <label class="admin-form-label">Company Stamp</label>
                 <?php if (!empty($cs['stamp_path'])): ?>
-                <img src="../<?= htmlspecialchars($cs['stamp_path']) ?>" alt="Stamp" class="mb-2 d-block" style="max-height:80px;">
+                <div class="d-flex align-items-center gap-2 mb-2">
+                  <img src="../<?= htmlspecialchars($cs['stamp_path']) ?>" alt="Stamp" class="rounded border p-1" style="max-height:80px;">
+                  <button type="submit" name="delete_asset" value="stamp_path" formnovalidate class="btn-action delete" title="Delete Stamp" onclick="return confirm('Delete Company Stamp?')">
+                    <i class="fas fa-trash"></i>
+                  </button>
+                </div>
                 <?php endif; ?>
                 <input type="file" name="stamp" class="admin-form-control" accept=".png,.jpg,.jpeg">
               </div>
