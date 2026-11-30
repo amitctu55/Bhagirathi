@@ -29,9 +29,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!empty($_FILES['project_image']['name']) && $_FILES['project_image']['error'] === UPLOAD_ERR_OK) {
             $ext = validate_uploaded_image($_FILES['project_image']['tmp_name'], $_FILES['project_image']['name'], (int)$_FILES['project_image']['size']);
             if ($ext) {
+                $dir = dirname(__DIR__).'/uploads/projects';
+                ensure_upload_dir($dir);
                 $fname = 'proj_'.time().'_'.bin2hex(random_bytes(4)).'.'.$ext;
-                move_uploaded_file($_FILES['project_image']['tmp_name'], dirname(__DIR__).'/uploads/projects/'.$fname);
-                $imagePath = 'uploads/projects/'.$fname;
+                if (move_uploaded_file($_FILES['project_image']['tmp_name'], $dir.'/'.$fname)) {
+                    $imagePath = 'uploads/projects/'.$fname;
+                }
             }
         }
 

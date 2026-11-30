@@ -20,8 +20,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($files['error'][$i] !== UPLOAD_ERR_OK) continue;
                 $ext = validate_uploaded_image($files['tmp_name'][$i], $files['name'][$i], (int)$files['size'][$i]);
                 if (!$ext) continue;
+                $dir = dirname(__DIR__).'/uploads/gallery';
+                ensure_upload_dir($dir);
                 $fname = 'gallery_'.time().'_'.$i.'_'.bin2hex(random_bytes(4)).'.'.$ext;
-                if (move_uploaded_file($files['tmp_name'][$i], dirname(__DIR__).'/uploads/gallery/'.$fname)) {
+                if (move_uploaded_file($files['tmp_name'][$i], $dir.'/'.$fname)) {
                     $pdo->prepare("INSERT INTO gallery (title,image_path,category,caption,sort_order,status,created_at) VALUES (?,?,?,?,?,'active',NOW())")
                         ->execute([$title ?: pathinfo($files['name'][$i],PATHINFO_FILENAME), 'uploads/gallery/'.$fname, $category, $caption, $sort]);
                     $uploaded++;

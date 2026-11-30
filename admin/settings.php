@@ -19,14 +19,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $vals = array_map(fn($f) => sanitize_input($_POST[$f] ?? ''), $fields);
 
         // Handle logo upload
-        if (!empty($_FILES['logo']['name'])) {
-            $ext  = strtolower(pathinfo($_FILES['logo']['name'], PATHINFO_EXTENSION));
-            if (!in_array($ext,['png','jpg','jpeg','svg','webp'])) { $error = 'Invalid logo format'; }
+        if (!empty($_FILES['logo']['name']) && $_FILES['logo']['error'] === UPLOAD_ERR_OK) {
+            $ext = validate_uploaded_image($_FILES['logo']['tmp_name'], $_FILES['logo']['name'], (int)$_FILES['logo']['size']);
+            if (!$ext) { $error = 'Invalid logo format (use PNG, JPG, WEBP, or GIF up to 5MB)'; }
             else {
+                $dir = dirname(__DIR__).'/assets/images';
+                ensure_upload_dir($dir);
                 $fname = 'logo_' . time() . '.' . $ext;
-                move_uploaded_file($_FILES['logo']['tmp_name'], dirname(__DIR__).'/assets/images/'.$fname);
-                $updates[] = '`logo_path`=?';
-                $vals[]    = 'assets/images/'.$fname;
+                if (move_uploaded_file($_FILES['logo']['tmp_name'], $dir.'/'.$fname)) {
+                    $updates[] = '`logo_path`=?';
+                    $vals[]    = 'assets/images/'.$fname;
+                }
             }
         }
 
@@ -42,13 +45,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $updates = array_map(fn($f) => "`$f`=?", $fields);
         $vals    = array_map(fn($f) => sanitize_input($_POST[$f] ?? ''), $fields);
 
-        if (!empty($_FILES['upi_qr']['name'])) {
-            $ext = strtolower(pathinfo($_FILES['upi_qr']['name'],PATHINFO_EXTENSION));
-            if (in_array($ext,['png','jpg','jpeg'])) {
+        if (!empty($_FILES['upi_qr']['name']) && $_FILES['upi_qr']['error'] === UPLOAD_ERR_OK) {
+            $ext = validate_uploaded_image($_FILES['upi_qr']['tmp_name'], $_FILES['upi_qr']['name'], (int)$_FILES['upi_qr']['size']);
+            if ($ext) {
+                $dir = dirname(__DIR__).'/uploads/qr';
+                ensure_upload_dir($dir);
                 $fname = 'upi_qr_'.time().'.'.$ext;
-                move_uploaded_file($_FILES['upi_qr']['tmp_name'], dirname(__DIR__).'/uploads/qr/'.$fname);
-                $updates[] = '`upi_qr_path`=?';
-                $vals[]    = 'uploads/qr/'.$fname;
+                if (move_uploaded_file($_FILES['upi_qr']['tmp_name'], $dir.'/'.$fname)) {
+                    $updates[] = '`upi_qr_path`=?';
+                    $vals[]    = 'uploads/qr/'.$fname;
+                }
             }
         }
 
@@ -62,13 +68,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $vals    = array_map(fn($f) => sanitize_input($_POST[$f] ?? ''), $fields);
 
         foreach (['signature_path'=>'signature','stamp_path'=>'stamp'] as $dbCol=>$fileKey) {
-            if (!empty($_FILES[$fileKey]['name'])) {
-                $ext = strtolower(pathinfo($_FILES[$fileKey]['name'],PATHINFO_EXTENSION));
-                if (in_array($ext,['png','jpg','jpeg'])) {
+            if (!empty($_FILES[$fileKey]['name']) && $_FILES[$fileKey]['error'] === UPLOAD_ERR_OK) {
+                $ext = validate_uploaded_image($_FILES[$fileKey]['tmp_name'], $_FILES[$fileKey]['name'], (int)$_FILES[$fileKey]['size']);
+                if ($ext) {
+                    $dir = dirname(__DIR__).'/uploads/signatures';
+                    ensure_upload_dir($dir);
                     $fname = $fileKey.'_'.time().'.'.$ext;
-                    move_uploaded_file($_FILES[$fileKey]['tmp_name'], dirname(__DIR__).'/uploads/signatures/'.$fname);
-                    $updates[] = "`$dbCol`=?";
-                    $vals[]    = 'uploads/signatures/'.$fname;
+                    if (move_uploaded_file($_FILES[$fileKey]['tmp_name'], $dir.'/'.$fname)) {
+                        $updates[] = "`$dbCol`=?";
+                        $vals[]    = 'uploads/signatures/'.$fname;
+                    }
                 }
             }
         }

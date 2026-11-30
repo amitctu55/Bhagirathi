@@ -67,3 +67,13 @@ function validate_uploaded_image(string $tmpPath, string $origName, int $fileSiz
 
     return $ext;
 }
+
+/**
+ * Ensure a directory exists before writing uploaded files.
+ */
+function ensure_upload_dir(string $dir): void
+{
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0755, true);
+    }
+}
