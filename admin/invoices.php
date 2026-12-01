@@ -30,6 +30,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $woLookup->execute([$id]);
         $woId = (int)($woLookup->fetchColumn() ?: 0);
 
+        reverse_reference_stock($pdo, 'invoice', $id, 'RETURN_IN', 'Invoice deleted #' . $id, (int)($currentAdmin['id'] ?? 0) ?: null);
         $pdo->prepare("UPDATE quotations SET converted_to_invoice_id=NULL, status=IF(status='converted','accepted',status), updated_at=NOW() WHERE converted_to_invoice_id=?")->execute([$id]);
         $pdo->prepare("UPDATE work_orders SET converted_to_invoice_id=NULL WHERE converted_to_invoice_id=?")->execute([$id]);
         $pdo->prepare("DELETE FROM invoice_items WHERE invoice_id=?")->execute([$id]);

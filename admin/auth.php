@@ -18,6 +18,7 @@ require_once dirname(__DIR__) . '/includes/rbac.php';
 require_once dirname(__DIR__) . '/includes/work-order-ledger.php';
 require_once dirname(__DIR__) . '/includes/payment-ledger.php';
 require_once dirname(__DIR__) . '/includes/cms-content.php';
+require_once dirname(__DIR__) . '/includes/inventory-ledger.php';
 
 // Redirect unauthenticated visitors to the login page
 if (!is_logged_in()) {

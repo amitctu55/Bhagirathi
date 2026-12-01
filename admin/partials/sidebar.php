@@ -18,7 +18,7 @@ if ($can('leads')) {
     } catch(Exception $e) {}
 }
 
-$hasBilling = $can('clients') || $can('catalog') || $can('work_orders') || $can('quotations') || $can('invoices') || $can('payments') || $can('reports');
+$hasBilling = $can('clients') || $can('vendors') || $can('catalog') || $can('purchases') || $can('stock') || $can('work_orders') || $can('quotations') || $can('invoices') || $can('payments') || $can('reports');
 $hasCms     = $can('services_cms') || $can('projects_cms') || $can('gallery_cms') || $can('leads');
 $hasSetting = $can('settings') || $can('users');
 ?>
@@ -47,9 +47,24 @@ $hasSetting = $can('settings') || $can('users');
       <i class="fas fa-users"></i> Clients / CRM
     </a>
     <?php endif; ?>
+    <?php if ($can('vendors')): ?>
+    <a href="vendors.php" class="sidebar-link <?= $current==='vendors.php'?'active':'' ?>">
+      <i class="fas fa-truck"></i> Vendors / Suppliers
+    </a>
+    <?php endif; ?>
     <?php if ($can('catalog')): ?>
     <a href="catalog.php" class="sidebar-link <?= $current==='catalog.php'?'active':'' ?>">
       <i class="fas fa-boxes"></i> Item Catalog
+    </a>
+    <?php endif; ?>
+    <?php if ($can('purchases')): ?>
+    <a href="purchases.php" class="sidebar-link <?= $current==='purchases.php'?'active':'' ?>">
+      <i class="fas fa-shopping-cart"></i> Purchases
+    </a>
+    <?php endif; ?>
+    <?php if ($can('stock')): ?>
+    <a href="stock.php" class="sidebar-link <?= $current==='stock.php'?'active':'' ?>">
+      <i class="fas fa-warehouse"></i> Stock &amp; Ledger
     </a>
     <?php endif; ?>
     <?php if ($can('work_orders')): ?>

@@ -150,6 +150,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($linkedWoI > 0) {
             sync_work_order_fulfillment($pdo, $linkedWoI);
         }
+        $invNoForStock = $editId ? (string)($pdo->query("SELECT invoice_number FROM invoices WHERE id=".(int)$invId)->fetchColumn() ?: '#'.$invId) : $invNo;
+        sync_invoice_stock_out($pdo, (int)$invId, $invNoForStock, $items, (int)($currentAdmin['id'] ?? 0) ?: null);
         $_SESSION['flash'] = 'Invoice saved successfully!';
         redirect(BASE_URL.'/admin/invoices.php');
     }

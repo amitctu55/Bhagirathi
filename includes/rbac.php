@@ -34,7 +34,10 @@ function get_rbac_modules(): array
     return [
         'dashboard'    => ['label' => 'Dashboard',          'section' => 'Overview',      'pages' => ['index.php'], 'write_pages' => []],
         'clients'      => ['label' => 'Clients / CRM',      'section' => 'Billing & ERP', 'pages' => ['clients.php'], 'write_pages' => []],
+        'vendors'      => ['label' => 'Vendors / Suppliers','section' => 'Billing & ERP', 'pages' => ['vendors.php'], 'write_pages' => []],
         'catalog'      => ['label' => 'Item Catalog',       'section' => 'Billing & ERP', 'pages' => ['catalog.php'], 'write_pages' => []],
+        'purchases'    => ['label' => 'Purchases',          'section' => 'Billing & ERP', 'pages' => ['purchases.php'], 'write_pages' => []],
+        'stock'        => ['label' => 'Stock & Ledger',     'section' => 'Billing & ERP', 'pages' => ['stock.php'], 'write_pages' => []],
         'work_orders'  => ['label' => 'Work Orders',        'section' => 'Billing & ERP', 'pages' => ['work-orders.php', 'work-order-view.php', 'work-order-new.php'], 'write_pages' => ['work-order-new.php']],
         'quotations'   => ['label' => 'Quotations',         'section' => 'Billing & ERP', 'pages' => ['quotations.php', 'quotation-view.php', 'quotation-new.php', 'quotation-convert.php'], 'write_pages' => ['quotation-new.php', 'quotation-convert.php']],
         'invoices'     => ['label' => 'Tax Invoices',       'section' => 'Billing & ERP', 'pages' => ['invoices.php', 'invoice-view.php'], 'write_pages' => []],
@@ -66,7 +69,10 @@ function get_default_role_matrix(): array
         'accountant'  => [
             'dashboard'    => 'full',
             'clients'      => 'full',
+            'vendors'      => 'full',
             'catalog'      => 'full',
+            'purchases'    => 'full',
+            'stock'        => 'full',
             'work_orders'  => 'full',
             'quotations'   => 'full',
             'invoices'     => 'full',
@@ -83,7 +89,10 @@ function get_default_role_matrix(): array
         'finance'     => [
             'dashboard'    => 'full',
             'clients'      => 'view',
+            'vendors'      => 'view',
             'catalog'      => 'none',
+            'purchases'    => 'view',
+            'stock'        => 'none',
             'work_orders'  => 'view',
             'quotations'   => 'view',
             'invoices'     => 'full',

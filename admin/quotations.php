@@ -54,10 +54,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Copy line items
         $items = $pdo->prepare("SELECT * FROM quotation_items WHERE quotation_id=?");
         $items->execute([$qid]);
+        $qItemRows = $items->fetchAll();
         $insertItem = $pdo->prepare("INSERT INTO invoice_items (invoice_id,work_order_item_id,item_name,description,hsn_sac_code,unit,qty,rate,discount_percent,taxable_amount,gst_rate,cgst_amount,sgst_amount,igst_amount,total_amount,sort_order) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
-        foreach ($items->fetchAll() as $it) {
+        foreach ($qItemRows as $it) {
             $insertItem->execute([$invId,$it['work_order_item_id']??null,$it['item_name'],$it['description'],$it['hsn_sac_code'],$it['unit'],$it['qty'],$it['rate'],$it['discount_percent'],$it['taxable_amount'],$it['gst_rate'],$it['cgst_amount'],$it['sgst_amount'],$it['igst_amount'],$it['total_amount'],$it['sort_order']]);
         }
+        sync_invoice_stock_out($pdo, (int)$invId, $invNo, $qItemRows, (int)($currentAdmin['id'] ?? 0) ?: null);
 
         $pdo->prepare("UPDATE quotations SET status='converted',converted_to_invoice_id=?,updated_at=NOW() WHERE id=?")->execute([$invId,$qid]);
         if ($woId) {

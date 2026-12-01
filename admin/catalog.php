@@ -9,22 +9,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'save') {
         $id   = (int)($_POST['id'] ?? 0);
         $data = [
+            sanitize_input($_POST['sku']          ?? ''),
             sanitize_input($_POST['item_name']    ?? ''),
+            sanitize_input($_POST['category']     ?? 'General'),
             sanitize_input($_POST['description']  ?? ''),
             sanitize_input($_POST['hsn_sac_code'] ?? ''),
             sanitize_input($_POST['unit']         ?? 'Nos'),
-            (float)($_POST['default_rate'] ?? 0),
-            (float)($_POST['gst_rate']     ?? 18),
+            max(0, (float)($_POST['purchase_rate'] ?? 0)),
+            max(0, (float)($_POST['default_rate']  ?? 0)),
+            max(0, (float)($_POST['gst_rate']      ?? 18)),
+            (float)($_POST['current_stock'] ?? 0),
+            max(0, (float)($_POST['reorder_level'] ?? 5)),
             sanitize_input($_POST['item_type'] ?? 'service'),
             sanitize_input($_POST['status']    ?? 'active'),
         ];
-        if (!$data[0]) { send_json_response('error','Item name required'); }
+        if (!$data[1]) { send_json_response('error','Item name required'); }
         if ($id) {
-            $stmt = $pdo->prepare("UPDATE items_catalog SET item_name=?,description=?,hsn_sac_code=?,unit=?,default_rate=?,gst_rate=?,item_type=?,status=? WHERE id=?");
+            $stmt = $pdo->prepare("UPDATE items_catalog SET sku=?,item_name=?,category=?,description=?,hsn_sac_code=?,unit=?,purchase_rate=?,default_rate=?,gst_rate=?,current_stock=?,reorder_level=?,item_type=?,status=? WHERE id=?");
             $stmt->execute([...$data, $id]);
             send_json_response('success','Item updated');
         } else {
-            $stmt = $pdo->prepare("INSERT INTO items_catalog (item_name,description,hsn_sac_code,unit,default_rate,gst_rate,item_type,status,created_at) VALUES (?,?,?,?,?,?,?,?,NOW())");
+            $stmt = $pdo->prepare("INSERT INTO items_catalog (sku,item_name,category,description,hsn_sac_code,unit,purchase_rate,default_rate,gst_rate,current_stock,reorder_level,item_type,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())");
             $stmt->execute($data);
             send_json_response('success','Item added', ['id' => $pdo->lastInsertId()]);
         }
@@ -111,21 +116,41 @@ $items = $pdo->query("SELECT * FROM items_catalog ORDER BY item_name")->fetchAll
       <div class="table-responsive">
         <table id="catalogTable" class="admin-table w-100">
           <thead><tr>
-            <th>#</th><th>Item Name</th><th>HSN/SAC</th><th>Unit</th>
-            <th>Default Rate</th><th>GST %</th><th>Type</th><th>Status</th><th>Actions</th>
+            <th>#</th><th>SKU / Item Name</th><th>HSN/SAC</th><th>Unit</th>
+            <th>Purchase / Sell</th><th>Stock</th><th>GST %</th><th>Type</th><th>Status</th><th>Actions</th>
           </tr></thead>
           <tbody>
-            <?php foreach ($items as $i => $item): ?>
+            <?php foreach ($items as $i => $item):
+              $curStk = (float)($item['current_stock'] ?? 0);
+              $reord  = (float)($item['reorder_level'] ?? 5);
+              $isLow  = ($item['item_type'] === 'product' && $curStk <= $reord);
+            ?>
             <tr>
               <td><?= $i+1 ?></td>
-              <td><strong><?= htmlspecialchars($item['item_name']) ?></strong>
+              <td>
+                <?php if (!empty($item['sku'])): ?><code class="me-1"><?= htmlspecialchars($item['sku']) ?></code><?php endif; ?>
+                <strong><?= htmlspecialchars($item['item_name']) ?></strong>
+                <?php if (!empty($item['category'])): ?><span class="badge bg-light text-dark border ms-1"><?= htmlspecialchars($item['category']) ?></span><?php endif; ?>
                 <?php if ($item['description']): ?>
                 <br><small class="text-muted"><?= htmlspecialchars(substr($item['description'],0,60)) ?>...</small>
                 <?php endif; ?>
               </td>
               <td><?= htmlspecialchars($item['hsn_sac_code'] ?? '—') ?></td>
               <td><?= htmlspecialchars($item['unit']) ?></td>
-              <td><?= format_currency($item['default_rate']) ?></td>
+              <td style="font-size:.82rem;">
+                <span class="text-muted">Buy:</span> <?= format_currency((float)($item['purchase_rate'] ?? 0)) ?><br>
+                <span class="text-navy fw-semibold">Sell:</span> <?= format_currency($item['default_rate']) ?>
+              </td>
+              <td>
+                <?php if ($item['item_type'] === 'product'): ?>
+                  <span class="badge-status <?= $isLow ? 'badge-unpaid' : 'badge-paid' ?>">
+                    <?= rtrim(rtrim(number_format($curStk, 2), '0'), '.') ?> <?= htmlspecialchars($item['unit']) ?>
+                  </span>
+                  <?php if ($isLow): ?><div class="text-danger" style="font-size:.7rem;">Low (Min <?= rtrim(rtrim(number_format($reord, 2), '0'), '.') ?>)</div><?php endif; ?>
+                <?php else: ?>
+                  <span class="text-muted">Service</span>
+                <?php endif; ?>
+              </td>
               <td><span class="badge-status badge-sent"><?= $item['gst_rate'] ?>%</span></td>
               <td><span class="badge-status <?= $item['item_type']==='product'?'badge-paid':'badge-converted' ?>">
                 <?= ucfirst($item['item_type']) ?></span></td>
@@ -156,9 +181,19 @@ $items = $pdo->query("SELECT * FROM items_catalog ORDER BY item_name")->fetchAll
     <form id="itemForm">
       <input type="hidden" id="item-id" name="id" value="">
       <input type="hidden" name="action" value="save">
+      <div class="row g-2 mb-3">
+        <div class="col-4">
+          <label class="admin-form-label">SKU / Code</label>
+          <input type="text" name="sku" id="f-sku" class="admin-form-control" placeholder="SKU-001">
+        </div>
+        <div class="col-8">
+          <label class="admin-form-label">Item Name <span class="text-danger">*</span></label>
+          <input type="text" name="item_name" id="f-name" class="admin-form-control" required>
+        </div>
+      </div>
       <div class="mb-3">
-        <label class="admin-form-label">Item Name <span class="text-danger">*</span></label>
-        <input type="text" name="item_name" id="f-name" class="admin-form-control" required>
+        <label class="admin-form-label">Category</label>
+        <input type="text" name="category" id="f-cat" class="admin-form-control" value="General" placeholder="e.g. Stationery, Catering, Trophy">
       </div>
       <div class="mb-3">
         <label class="admin-form-label">Description</label>
@@ -174,21 +209,35 @@ $items = $pdo->query("SELECT * FROM items_catalog ORDER BY item_name")->fetchAll
           <select name="unit" id="f-unit" class="admin-form-control">
             <option>Nos</option><option>Kg</option><option>Sq.Ft</option>
             <option>Hrs</option><option>Set</option><option>Mtr</option>
-            <option>Ltr</option><option>LS</option><option>MT</option>
+            <option>Ltr</option><option>LS</option><option>MT</option><option>Box</option><option>Pcs</option>
           </select>
         </div>
       </div>
-      <div class="row g-3 mb-3">
-        <div class="col-6">
-          <label class="admin-form-label">Default Rate (₹)</label>
+      <div class="row g-2 mb-3">
+        <div class="col-4">
+          <label class="admin-form-label">Purchase Rate</label>
+          <input type="number" name="purchase_rate" id="f-prate" class="admin-form-control" step="0.01" value="0">
+        </div>
+        <div class="col-4">
+          <label class="admin-form-label">Selling Rate</label>
           <input type="number" name="default_rate" id="f-rate" class="admin-form-control" step="0.01" value="0">
         </div>
-        <div class="col-6">
+        <div class="col-4">
           <label class="admin-form-label">GST Rate (%)</label>
           <select name="gst_rate" id="f-gst" class="admin-form-control">
             <option value="0">0%</option><option value="5">5%</option>
             <option value="12">12%</option><option value="18" selected>18%</option><option value="28">28%</option>
           </select>
+        </div>
+      </div>
+      <div class="row g-2 mb-3">
+        <div class="col-6">
+          <label class="admin-form-label">Current Stock</label>
+          <input type="number" name="current_stock" id="f-stock" class="admin-form-control" step="0.01" value="0">
+        </div>
+        <div class="col-6">
+          <label class="admin-form-label">Reorder Level</label>
+          <input type="number" name="reorder_level" id="f-reorder" class="admin-form-control" step="0.01" value="5">
         </div>
       </div>
       <div class="row g-3 mb-3">
@@ -235,11 +284,16 @@ $(function(){
       if(res.status==='success'){
         const d=res.data;
         $('#item-id').val(d.id);
+        $('#f-sku').val(d.sku || '');
         $('#f-name').val(d.item_name);
+        $('#f-cat').val(d.category || 'General');
         $('#f-desc').val(d.description);
         $('#f-hsn').val(d.hsn_sac_code);
         $('#f-unit').val(d.unit);
+        $('#f-prate').val(d.purchase_rate || 0);
         $('#f-rate').val(d.default_rate);
+        $('#f-stock').val(d.current_stock || 0);
+        $('#f-reorder').val(d.reorder_level || 5);
         $('#f-gst').val(String(parseFloat(d.gst_rate ?? 18)));
         $('#f-type').val(d.item_type);
         $('#f-status').val(d.status);
